@@ -25,6 +25,9 @@ class SosCallManager(private val context: Context) {
         lng: Double,
         speedKmh: Float,
         tiltDeg: Int,
+        satsUsed: Int = 0,
+        accuracyM: Float = 99f,
+        constellations: String = "",
         onTickUpdate: (remaining: Int, dispatched: Boolean) -> Unit
     ) {
         if (isCountingDown || isDispatched) return
@@ -43,7 +46,7 @@ class SosCallManager(private val context: Context) {
                 isCountingDown = false
                 remainingSec = 0
                 isDispatched = true
-                dispatchCallAndSms(cfg, lat, lng, speedKmh, tiltDeg)
+                dispatchCallAndSms(cfg, lat, lng, speedKmh, tiltDeg, satsUsed, accuracyM, constellations)
                 onTickUpdate(0, true)
             }
         }.start()
@@ -63,20 +66,44 @@ class SosCallManager(private val context: Context) {
         lat: Double,
         lng: Double,
         speedKmh: Float,
-        tiltDeg: Int
+        tiltDeg: Int,
+        satsUsed: Int,
+        accuracyM: Float,
+        constellations: String
     ) {
         val phone = cfg.phone.replace(Regex("[^\\d+]"), "")
         if (phone.isBlank()) return
 
-        // 1. Send Google Maps GPS SMS if enabled & permitted
+        // 1. Send Map Multi-Constellation GNSS SMS (Google Maps or Amap WGS-84 auto-conversion)
         if (cfg.autoSendSms && hasPermission(Manifest.permission.SEND_SMS)) {
-            val mapUrl = String.format(Locale.US, "https://maps.google.com/?q=%.5f,%.5f", lat, lng)
+            val mapUrl = if (cfg.preferredMapApp == "amap") {
+                String.format(
+                    Locale.US,
+                    "https://uri.amap.com/marker?position=%.5f,%.5f&name=ESP32_SOS&coordinate=wgs84&callnative=1",
+                    lng,
+                    lat
+                )
+            } else {
+                String.format(Locale.US, "https://maps.google.com/?q=%.5f,%.5f", lat, lng)
+            }
+            val gnssInfo = if (satsUsed > 0) {
+                String.format(
+                    Locale.US,
+                    "多星系 GNSS(%d顆 %s ±%.1fm)",
+                    satsUsed,
+                    constellations.ifBlank { "MULTI" },
+                    accuracyM
+                )
+            } else {
+                "多星系 GNSS"
+            }
             val msg = String.format(
                 Locale.US,
-                "【ESP32 智慧車燈 SOS】%s 您好，偵測單車摔車(傾角 %d°、時速 %.1f km/h)且騎士未取消警報，請立即確認安全！定位：%s",
+                "【ESP32 智慧車燈 SOS】%s 您好，偵測單車摔車(傾角 %d°、時速 %.1f km/h)且騎士未取消警報，請立即確認安全！%s 定位：%s",
                 cfg.name,
                 tiltDeg,
                 speedKmh,
+                gnssInfo,
                 mapUrl
             )
             try {

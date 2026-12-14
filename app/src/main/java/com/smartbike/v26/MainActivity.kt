@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.RadioButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,13 +28,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDashLeft: TextView
     private lateinit var tvDashRight: TextView
     private lateinit var tvDashSpeed: TextView
+    private lateinit var tvDashGnss: TextView
     private lateinit var tvDashBrake: TextView
     private lateinit var btnCancelSos: Button
+    private lateinit var btnStartOverlayMaps: Button
 
     private lateinit var etName: EditText
     private lateinit var etPhone: EditText
     private lateinit var etCountdown: EditText
     private lateinit var cbSms: CheckBox
+    private lateinit var rbMapGoogle: RadioButton
+    private lateinit var rbMapAmap: RadioButton
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -48,6 +53,9 @@ class MainActivity : AppCompatActivity() {
             val turn = intent.getStringExtra(BikeBroadcast.EXTRA_TURN) ?: "OFF"
             val brake = intent.getIntExtra(BikeBroadcast.EXTRA_BRAKE, 0)
             val speed = intent.getFloatExtra(BikeBroadcast.EXTRA_GPS_SPEED, 0f)
+            val gnssSats = intent.getIntExtra(BikeBroadcast.EXTRA_GNSS_SATS, 0)
+            val gnssAcc = intent.getFloatExtra(BikeBroadcast.EXTRA_GNSS_ACC, 99f)
+            val constellations = intent.getStringExtra(BikeBroadcast.EXTRA_GNSS_CONSTELLATIONS) ?: "SEARCHING"
             val sosRemain = intent.getIntExtra(BikeBroadcast.EXTRA_SOS_REMAINING, 0)
             val sosDispatched = intent.getBooleanExtra(BikeBroadcast.EXTRA_SOS_DISPATCHED, false)
 
@@ -64,10 +72,21 @@ class MainActivity : AppCompatActivity() {
             tvDashRight.setTextColor(if (rightOn) Color.parseColor("#0F172A") else Color.parseColor("#64748B"))
 
             tvDashSpeed.text = String.format(Locale.US, "%.1f", speed)
+            tvDashGnss.text = if (gnssSats > 0) {
+                String.format(
+                    Locale.US,
+                    "GNSS 融合 · %d 顆衛星 (±%.1fm) · %s",
+                    gnssSats,
+                    gnssAcc,
+                    constellations
+                )
+            } else {
+                "多星系 GNSS 搜尋中（GPS/GLO/GAL/BDS/QZSS）"
+            }
             tvDashBrake.text = when (brake) {
                 2 -> "ESS 急減速爆閃中！"
                 1 -> "煞車 100% 爆亮中"
-                else -> "正常騎乘 · GPS 與時間同步中"
+                else -> "正常騎乘 · 多星系 GNSS 與時間同步中"
             }
             tvDashBrake.setTextColor(
                 if (brake > 0) Color.parseColor("#FB7185") else Color.parseColor("#94A3B8")
@@ -94,19 +113,32 @@ class MainActivity : AppCompatActivity() {
         tvDashLeft = findViewById(R.id.tvDashLeft)
         tvDashRight = findViewById(R.id.tvDashRight)
         tvDashSpeed = findViewById(R.id.tvDashSpeed)
+        tvDashGnss = findViewById(R.id.tvDashGnss)
         tvDashBrake = findViewById(R.id.tvDashBrake)
         btnCancelSos = findViewById(R.id.btnCancelSos)
+        btnStartOverlayMaps = findViewById(R.id.btnStartOverlayMaps)
 
         etName = findViewById(R.id.etContactName)
         etPhone = findViewById(R.id.etContactPhone)
         etCountdown = findViewById(R.id.etCountdownSec)
         cbSms = findViewById(R.id.cbAutoSms)
+        rbMapGoogle = findViewById(R.id.rbMapGoogle)
+        rbMapAmap = findViewById(R.id.rbMapAmap)
 
         val saved = ContactPrefs.load(this)
         etName.setText(saved.name)
         etPhone.setText(saved.phone)
         etCountdown.setText(saved.countdownSec.toString())
         cbSms.isChecked = saved.autoSendSms
+        if (saved.preferredMapApp == "amap") {
+            rbMapAmap.isChecked = true
+        } else {
+            rbMapGoogle.isChecked = true
+        }
+        updateLaunchButtonLabel()
+
+        rbMapGoogle.setOnClickListener { updateLaunchButtonLabel() }
+        rbMapAmap.setOnClickListener { updateLaunchButtonLabel() }
 
         findViewById<Button>(R.id.btnSaveContact).setOnClickListener {
             val sec = etCountdown.text.toString().toIntOrNull() ?: 15
@@ -116,13 +148,15 @@ class MainActivity : AppCompatActivity() {
                     name = etName.text.toString().trim(),
                     phone = etPhone.text.toString().trim(),
                     countdownSec = sec,
-                    autoSendSms = cbSms.isChecked
+                    autoSendSms = cbSms.isChecked,
+                    preferredMapApp = if (rbMapAmap.isChecked) "amap" else "google"
                 )
             )
-            Toast.makeText(this, "已儲存摔車通報聯絡人設定", Toast.LENGTH_SHORT).show()
+            updateLaunchButtonLabel()
+            Toast.makeText(this, "已儲存導航與摔車通報設定", Toast.LENGTH_SHORT).show()
         }
 
-        findViewById<Button>(R.id.btnStartOverlayMaps).setOnClickListener {
+        btnStartOverlayMaps.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "請先允許「顯示在其他應用程式上層」權限", Toast.LENGTH_LONG).show()
                 startActivity(
@@ -135,11 +169,14 @@ class MainActivity : AppCompatActivity() {
             }
             startBleService()
             startService(Intent(this, FloatingHudService::class.java))
-            val mapsIntent = packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
+            val useAmap = rbMapAmap.isChecked
+            val targetPkg = if (useAmap) "com.autonavi.minimap" else "com.google.android.apps.maps"
+            val mapsIntent = packageManager.getLaunchIntentForPackage(targetPkg)
             if (mapsIntent != null) {
                 startActivity(mapsIntent)
             } else {
-                Toast.makeText(this, "懸浮儀表已啟動（可自由拖曳位置）", Toast.LENGTH_SHORT).show()
+                val appLabel = if (useAmap) "高德地圖" else "Google Maps"
+                Toast.makeText(this, "懸浮儀表已啟動（未偵測到 $appLabel，可手動切換地圖 App）", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -184,6 +221,14 @@ class MainActivity : AppCompatActivity() {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
         }
         permissionLauncher.launch(perms.toTypedArray())
+    }
+
+    private fun updateLaunchButtonLabel() {
+        btnStartOverlayMaps.text = if (rbMapAmap.isChecked) {
+            "啟動懸浮方向燈並開啟高德地圖"
+        } else {
+            "啟動懸浮方向燈並開啟 Google Maps"
+        }
     }
 
     private fun startBleService() {

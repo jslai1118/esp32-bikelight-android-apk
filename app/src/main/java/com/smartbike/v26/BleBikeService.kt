@@ -30,12 +30,6 @@ import android.os.Looper
 import android.os.ParcelUuid
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationCallback
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationResult
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
 
 class BleBikeService : Service() {
     companion object {
@@ -49,13 +43,11 @@ class BleBikeService : Service() {
     private var syncChar: BluetoothGattCharacteristic? = null
     private var cmdChar: BluetoothGattCharacteristic? = null
 
-    private lateinit var fusedLocationClient: FusedLocationProviderClient
+    private lateinit var gnssTracker: GnssFusionTracker
     private lateinit var sosCallManager: SosCallManager
 
     private var telemetry = BikeTelemetry()
-    private var currentSpeedKmh = 0f
-    private var lastLat = 25.03396
-    private var lastLng = 121.56447
+    private var gnssSnapshot = GnssFusionSnapshot()
     private var isScanning = false
     private var pendingSosAck = 0
 
@@ -79,19 +71,12 @@ class BleBikeService : Service() {
         }
     }
 
-    private val locationCallback = object : LocationCallback() {
-        override fun onLocationResult(result: LocationResult) {
-            val loc = result.lastLocation ?: return
-            lastLat = loc.latitude
-            lastLng = loc.longitude
-            currentSpeedKmh = if (loc.hasSpeed()) (loc.speed * 3.6f).coerceAtLeast(0f) else 0f
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         sosCallManager = SosCallManager(this)
-        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+        gnssTracker = GnssFusionTracker(this) { snap ->
+            gnssSnapshot = snap
+        }
         val btMgr = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         bluetoothAdapter = btMgr.adapter
 
@@ -103,12 +88,13 @@ class BleBikeService : Service() {
         )
 
         startForeground(NOTIF_ID, buildNotification("正在搜尋 ESP32_BikeLight_v26..."))
-        startGpsUpdates()
+        gnssTracker.start()
         startBleScan()
         handler.post(syncTicker)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        gnssTracker.start()
         if (!telemetry.connected && !isScanning) {
             startBleScan()
         }
@@ -121,7 +107,7 @@ class BleBikeService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         unregisterReceiver(cancelSosReceiver)
-        fusedLocationClient.removeLocationUpdates(locationCallback)
+        gnssTracker.stop()
         stopBleScan()
         gatt?.close()
         gatt = null
@@ -144,7 +130,7 @@ class BleBikeService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("ESP32 智慧車燈 v2.6.0-BLE")
+            .setContentTitle("ESP32 智慧車燈 v2.6.2")
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(openIntent)
@@ -155,16 +141,6 @@ class BleBikeService : Service() {
     private fun updateNotification(text: String) {
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(NOTIF_ID, buildNotification(text))
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun startGpsUpdates() {
-        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-        if (fine != PackageManager.PERMISSION_GRANTED) return
-        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-            .setMinUpdateIntervalMillis(500L)
-            .build()
-        fusedLocationClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
     }
 
     @SuppressLint("MissingPermission")
@@ -206,7 +182,7 @@ class BleBikeService : Service() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 telemetry = telemetry.copy(connected = true)
-                updateNotification("BLE 已連線 · GPS 時速同步中")
+                updateNotification("BLE 已連線 · 多星系 GNSS 融合同步中")
                 g.discoverServices()
                 broadcastState()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
@@ -268,10 +244,13 @@ class BleBikeService : Service() {
         if (parsed.crashSos) {
             handler.post {
                 sosCallManager.startIfIdle(
-                    lat = lastLat,
-                    lng = lastLng,
-                    speedKmh = currentSpeedKmh,
-                    tiltDeg = parsed.tiltDeg
+                    lat = gnssSnapshot.lat,
+                    lng = gnssSnapshot.lng,
+                    speedKmh = gnssSnapshot.speedKmh,
+                    tiltDeg = parsed.tiltDeg,
+                    satsUsed = gnssSnapshot.satsUsed,
+                    accuracyM = gnssSnapshot.accuracyM,
+                    constellations = gnssSnapshot.activeConstellations
                 ) { _, _ ->
                     broadcastState()
                 }
@@ -287,7 +266,13 @@ class BleBikeService : Service() {
         if (!telemetry.connected || !hasBleConnectPermission()) return
 
         val epochSec = System.currentTimeMillis() / 1000L
-        val payload = BlePacketCodec.encodePhoneSync(epochSec, currentSpeedKmh, pendingSosAck)
+        val payload = BlePacketCodec.encodePhoneSync(
+            epochSec = epochSec,
+            speedKmh = gnssSnapshot.speedKmh,
+            satCount = gnssSnapshot.satsUsed,
+            accuracyM = gnssSnapshot.accuracyM,
+            sosAck = pendingSosAck
+        )
         pendingSosAck = 0
         val data = payload.toByteArray(Charsets.UTF_8)
 
@@ -326,11 +311,14 @@ class BleBikeService : Service() {
             putExtra(BikeBroadcast.EXTRA_TAIL_MODE, telemetry.tailMode)
             putExtra(BikeBroadcast.EXTRA_CRASH_SOS, telemetry.crashSos)
             putExtra(BikeBroadcast.EXTRA_TILT_DEG, telemetry.tiltDeg)
-            putExtra(BikeBroadcast.EXTRA_GPS_SPEED, currentSpeedKmh)
+            putExtra(BikeBroadcast.EXTRA_GPS_SPEED, gnssSnapshot.speedKmh)
+            putExtra(BikeBroadcast.EXTRA_GNSS_SATS, gnssSnapshot.satsUsed)
+            putExtra(BikeBroadcast.EXTRA_GNSS_ACC, gnssSnapshot.accuracyM)
+            putExtra(BikeBroadcast.EXTRA_GNSS_CONSTELLATIONS, gnssSnapshot.activeConstellations)
             putExtra(BikeBroadcast.EXTRA_SOS_REMAINING, sosCallManager.remainingSec)
             putExtra(BikeBroadcast.EXTRA_SOS_DISPATCHED, sosCallManager.isDispatched)
-            putExtra(BikeBroadcast.EXTRA_LAT, lastLat)
-            putExtra(BikeBroadcast.EXTRA_LNG, lastLng)
+            putExtra(BikeBroadcast.EXTRA_LAT, gnssSnapshot.lat)
+            putExtra(BikeBroadcast.EXTRA_LNG, gnssSnapshot.lng)
         }
         sendBroadcast(intent)
     }

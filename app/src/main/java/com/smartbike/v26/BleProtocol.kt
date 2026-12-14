@@ -22,6 +22,9 @@ object BikeBroadcast {
     const val EXTRA_CRASH_SOS = "crashSos"
     const val EXTRA_TILT_DEG = "tiltDeg"
     const val EXTRA_GPS_SPEED = "gpsSpeed"
+    const val EXTRA_GNSS_SATS = "gnssSats"
+    const val EXTRA_GNSS_ACC = "gnssAcc"
+    const val EXTRA_GNSS_CONSTELLATIONS = "gnssConstellations"
     const val EXTRA_SOS_REMAINING = "sosRemaining"
     const val EXTRA_SOS_DISPATCHED = "sosDispatched"
     const val EXTRA_LAT = "lat"
@@ -60,8 +63,24 @@ object BlePacketCodec {
         )
     }
 
-    fun encodePhoneSync(epochSec: Long, speedKmh: Float, sosAck: Int): String {
-        val clamped = if (speedKmh.isFinite() && speedKmh > 0f) speedKmh else 0f
-        return String.format(Locale.US, "EPOCH=%d;SPD=%.1f;ACK=%d", epochSec, clamped, sosAck)
+    fun encodePhoneSync(
+        epochSec: Long,
+        speedKmh: Float,
+        satCount: Int,
+        accuracyM: Float,
+        sosAck: Int
+    ): String {
+        val clampedSpd = if (speedKmh.isFinite() && speedKmh > 0f) speedKmh else 0f
+        val clampedSats = satCount.coerceAtLeast(0)
+        val clampedAcc = if (accuracyM.isFinite() && accuracyM >= 0f) accuracyM else 99f
+        return String.format(
+            Locale.US,
+            "EPOCH=%d;SPD=%.1f;SAT=%d;ACC=%.1f;ACK=%d",
+            epochSec,
+            clampedSpd,
+            clampedSats,
+            clampedAcc,
+            sosAck
+        )
     }
 }

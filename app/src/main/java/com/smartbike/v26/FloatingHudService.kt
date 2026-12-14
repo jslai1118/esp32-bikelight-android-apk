@@ -36,6 +36,8 @@ class FloatingHudService : Service() {
     private var lastTurn = "OFF"
     private var lastBrake = 0
     private var lastSpeed = 0f
+    private var lastGnssSats = 0
+    private var lastGnssAcc = 99f
     private var lastConnected = false
     private var sosRemaining = 0
     private var sosDispatched = false
@@ -56,6 +58,8 @@ class FloatingHudService : Service() {
             lastTurn = intent.getStringExtra(BikeBroadcast.EXTRA_TURN) ?: "OFF"
             lastBrake = intent.getIntExtra(BikeBroadcast.EXTRA_BRAKE, 0)
             lastSpeed = intent.getFloatExtra(BikeBroadcast.EXTRA_GPS_SPEED, 0f)
+            lastGnssSats = intent.getIntExtra(BikeBroadcast.EXTRA_GNSS_SATS, 0)
+            lastGnssAcc = intent.getFloatExtra(BikeBroadcast.EXTRA_GNSS_ACC, 99f)
             sosRemaining = intent.getIntExtra(BikeBroadcast.EXTRA_SOS_REMAINING, 0)
             sosDispatched = intent.getBooleanExtra(BikeBroadcast.EXTRA_SOS_DISPATCHED, false)
             renderHud()
@@ -162,7 +166,8 @@ class FloatingHudService : Service() {
             !lastConnected -> "等待 BLE"
             lastBrake == 2 -> "ESS 急煞!"
             lastBrake == 1 -> "煞車 100%"
-            else -> "BLE OK"
+            lastGnssSats > 0 -> String.format(Locale.US, "%d★ ±%.1fm", lastGnssSats, lastGnssAcc)
+            else -> "GNSS 搜尋中"
         }
         tvMeta.text = "${clockFmt.format(Date())} · $statusSuffix"
         tvMeta.setTextColor(

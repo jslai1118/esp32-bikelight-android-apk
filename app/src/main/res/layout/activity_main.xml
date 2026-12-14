@@ -86,7 +86,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="手機 GPS 即時時速 (km/h)"
+                android:text="多星系 GNSS 融合時速 (km/h)"
                 android:textColor="#94A3B8"
                 android:textSize="12sp" />
 
@@ -101,11 +101,21 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvDashGnss"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:text="多星系 GNSS 搜尋中（GPS/GLO/GAL/BDS/QZSS）"
+                android:textColor="#38BDF8"
+                android:textSize="11sp" />
+
+            <TextView
                 android:id="@+id/tvDashBrake"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="正常騎乘 · GPS 與時間同步中"
+                android:text="正常騎乘 · 多星系 GNSS 與時間同步中"
                 android:textColor="#94A3B8"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -171,12 +181,44 @@
             android:textColor="#FFFFFF"
             android:textColorHint="#64748B" />
 
+        <!-- Map App Selection (Google Maps vs Amap) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="搭配導航與 SOS 定位地圖"
+            android:textColor="#94A3B8"
+            android:textSize="12sp" />
+
+        <RadioGroup
+            android:id="@+id/rgMapApp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/rbMapGoogle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="18dp"
+                android:text="Google Maps"
+                android:textColor="#E2E8F0" />
+
+            <RadioButton
+                android:id="@+id/rbMapAmap"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="高德地圖 (Amap)"
+                android:textColor="#E2E8F0" />
+        </RadioGroup>
+
         <CheckBox
             android:id="@+id/cbAutoSms"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="同時發送 Google Maps 定位簡訊"
+            android:text="同時發送地圖定位簡訊（高德自動轉換 WGS84 座標）"
             android:textColor="#E2E8F0" />
 
         <Button
@@ -185,7 +227,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:backgroundTint="#0F766E"
-            android:text="儲存聯絡人設定"
+            android:text="儲存聯絡人與地圖設定"
             android:textColor="#FFFFFF" />
     </LinearLayout>
 </ScrollView>

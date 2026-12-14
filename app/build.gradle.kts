@@ -11,8 +11,8 @@ android {
         applicationId = "com.smartbike.v26"
         minSdk = 26
         targetSdk = 34
-        versionCode = 260
-        versionName = "2.6.0-ble"
+        versionCode = 262
+        versionName = "2.6.2"
     }
 
     buildTypes {
