@@ -1,0 +1,67 @@
+package com.smartbike.v26
+
+import java.util.Locale
+import java.util.UUID
+
+object BikeBleUuids {
+    const val DEVICE_NAME = "ESP32_BikeLight_v26"
+    val SERVICE_UUID: UUID = UUID.fromString("4fafc201-1fb5-459e-8fcc-c5c9c331914b")
+    val CHAR_TELEMETRY: UUID = UUID.fromString("beb5483e-36e1-4688-b7f5-ea07361b26a8")
+    val CHAR_PHONE_SYNC: UUID = UUID.fromString("cba1d466-344c-4be3-ab3f-189f80dd7518")
+    val CHAR_COMMAND: UUID = UUID.fromString("d3e60001-36e1-4688-b7f5-ea07361b26a8")
+    val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+}
+
+object BikeBroadcast {
+    const val ACTION_TELEMETRY = "com.smartbike.v26.ACTION_TELEMETRY"
+    const val ACTION_CANCEL_SOS = "com.smartbike.v26.ACTION_CANCEL_SOS"
+    const val EXTRA_CONNECTED = "connected"
+    const val EXTRA_TURN = "turn"
+    const val EXTRA_BRAKE = "brake"
+    const val EXTRA_TAIL_MODE = "tailMode"
+    const val EXTRA_CRASH_SOS = "crashSos"
+    const val EXTRA_TILT_DEG = "tiltDeg"
+    const val EXTRA_GPS_SPEED = "gpsSpeed"
+    const val EXTRA_SOS_REMAINING = "sosRemaining"
+    const val EXTRA_SOS_DISPATCHED = "sosDispatched"
+    const val EXTRA_LAT = "lat"
+    const val EXTRA_LNG = "lng"
+}
+
+data class BikeTelemetry(
+    val connected: Boolean = false,
+    val turn: String = "OFF",       // OFF | L | R | HAZ
+    val brakeLevel: Int = 0,        // 0=OFF, 1=BRAKE_100, 2=ESS_STROBE
+    val tailMode: String = "AUTO",  // AUTO | ON | OFF
+    val crashSos: Boolean = false,
+    val tiltDeg: Int = 0,
+    val ldrValue: Int = 0,
+    val batteryPct: Int = 100
+)
+
+object BlePacketCodec {
+    fun parseTelemetry(raw: String): BikeTelemetry {
+        val map = mutableMapOf<String, String>()
+        raw.trim().split(";").forEach { part ->
+            val idx = part.indexOf('=')
+            if (idx > 0) {
+                map[part.substring(0, idx)] = part.substring(idx + 1)
+            }
+        }
+        return BikeTelemetry(
+            connected = true,
+            turn = map["T"] ?: "OFF",
+            brakeLevel = map["B"]?.toIntOrNull() ?: 0,
+            tailMode = map["M"] ?: "AUTO",
+            crashSos = map["S"] == "1",
+            tiltDeg = map["A"]?.toIntOrNull() ?: 0,
+            ldrValue = map["L"]?.toIntOrNull() ?: 0,
+            batteryPct = map["P"]?.toIntOrNull() ?: 100
+        )
+    }
+
+    fun encodePhoneSync(epochSec: Long, speedKmh: Float, sosAck: Int): String {
+        val clamped = if (speedKmh.isFinite() && speedKmh > 0f) speedKmh else 0f
+        return String.format(Locale.US, "EPOCH=%d;SPD=%.1f;ACK=%d", epochSec, clamped, sosAck)
+    }
+}
