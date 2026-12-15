@@ -49,15 +49,40 @@ class BleBikeService : Service() {
     private var telemetry = BikeTelemetry()
     private var gnssSnapshot = GnssFusionSnapshot()
     private var isScanning = false
+    private var pinVerified = false
     private var pendingSosAck = 0
 
-    private val cancelSosReceiver = object : BroadcastReceiver() {
+    private val commandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == BikeBroadcast.ACTION_CANCEL_SOS) {
-                sosCallManager.cancel {
-                    pendingSosAck = 1
-                    writeCommand("CANCEL_SOS")
-                    broadcastState()
+            when (intent?.action) {
+                BikeBroadcast.ACTION_CANCEL_SOS -> {
+                    sosCallManager.cancel {
+                        pendingSosAck = 1
+                        if (pinVerified) writeCommand("CANCEL_SOS")
+                        broadcastState()
+                    }
+                }
+                BikeBroadcast.ACTION_DISARM_THEFT -> {
+                    if (pinVerified) {
+                        writeCommand("DISARM_THEFT")
+                        telemetry = telemetry.copy(alarmState = "OFF")
+                        broadcastState()
+                    }
+                }
+                BikeBroadcast.ACTION_ARM_THEFT -> {
+                    if (pinVerified) {
+                        writeCommand("ARM_THEFT")
+                        broadcastState()
+                    }
+                }
+                BikeBroadcast.ACTION_RETRY_PIN -> {
+                    if (telemetry.connected) {
+                        pinVerified = false
+                        telemetry = telemetry.copy(pinVerified = false, turn = "OFF", brakeLevel = 0, alarmState = "OFF")
+                        updateNotification("BLE 已連線 · 重新驗證配對碼中...")
+                        sendPairingPin()
+                        broadcastState()
+                    }
                 }
             }
         }
@@ -80,10 +105,16 @@ class BleBikeService : Service() {
         val btMgr = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         bluetoothAdapter = btMgr.adapter
 
+        val filter = IntentFilter().apply {
+            addAction(BikeBroadcast.ACTION_CANCEL_SOS)
+            addAction(BikeBroadcast.ACTION_DISARM_THEFT)
+            addAction(BikeBroadcast.ACTION_ARM_THEFT)
+            addAction(BikeBroadcast.ACTION_RETRY_PIN)
+        }
         ContextCompat.registerReceiver(
             this,
-            cancelSosReceiver,
-            IntentFilter(BikeBroadcast.ACTION_CANCEL_SOS),
+            commandReceiver,
+            filter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -106,7 +137,7 @@ class BleBikeService : Service() {
     @SuppressLint("MissingPermission")
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        unregisterReceiver(cancelSosReceiver)
+        unregisterReceiver(commandReceiver)
         gnssTracker.stop()
         stopBleScan()
         gatt?.close()
@@ -130,7 +161,7 @@ class BleBikeService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("ESP32 智慧車燈 v2.6.2")
+            .setContentTitle("ESP32 智慧車燈 v2.6.3")
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(openIntent)
@@ -181,15 +212,17 @@ class BleBikeService : Service() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                telemetry = telemetry.copy(connected = true)
-                updateNotification("BLE 已連線 · 多星系 GNSS 融合同步中")
+                pinVerified = false
+                telemetry = BikeTelemetry(connected = true, pinVerified = false)
+                updateNotification("BLE 已連線 · 等待配對碼驗證（不傳資料）")
                 g.discoverServices()
                 broadcastState()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                telemetry = telemetry.copy(connected = false, turn = "OFF", brakeLevel = 0)
+                pinVerified = false
+                telemetry = BikeTelemetry(connected = false, pinVerified = false)
                 syncChar = null
                 cmdChar = null
-                updateNotification("BLE 已斷線，等待車燈喚醒重連...")
+                updateNotification("BLE 已斷線，等待車燈重連...")
                 broadcastState()
                 handler.postDelayed({ startBleScan() }, 2500L)
             }
@@ -202,10 +235,12 @@ class BleBikeService : Service() {
             syncChar = service.getCharacteristic(BikeBleUuids.CHAR_PHONE_SYNC)
             cmdChar = service.getCharacteristic(BikeBleUuids.CHAR_COMMAND)
 
+            var wroteDescriptor = false
             if (notifyChar != null) {
                 g.setCharacteristicNotification(notifyChar, true)
                 val desc = notifyChar.getDescriptor(BikeBleUuids.CCCD_UUID)
                 if (desc != null) {
+                    wroteDescriptor = true
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         g.writeDescriptor(desc, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
                     } else {
@@ -215,6 +250,19 @@ class BleBikeService : Service() {
                         g.writeDescriptor(desc)
                     }
                 }
+            }
+            if (!wroteDescriptor) {
+                handler.postDelayed({ sendPairingPin() }, 300L)
+            }
+        }
+
+        override fun onDescriptorWrite(
+            g: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int
+        ) {
+            if (descriptor.uuid == BikeBleUuids.CCCD_UUID) {
+                handler.postDelayed({ sendPairingPin() }, 120L)
             }
         }
 
@@ -237,9 +285,19 @@ class BleBikeService : Service() {
         }
     }
 
+    private fun sendPairingPin() {
+        val pin = ContactPrefs.load(this).pairingPin
+        writeCommand("PIN=$pin")
+    }
+
     private fun handleTelemetryBytes(bytes: ByteArray) {
         val parsed = BlePacketCodec.parseTelemetry(bytes.decodeToString())
-        telemetry = parsed
+        val wasVerified = pinVerified
+        pinVerified = true
+        telemetry = parsed.copy(connected = true, pinVerified = true)
+        if (!wasVerified) {
+            updateNotification("BLE 已連線 · 配對碼已驗證 · 多星系 GNSS 同步中")
+        }
 
         if (parsed.crashSos) {
             handler.post {
@@ -263,7 +321,8 @@ class BleBikeService : Service() {
     private fun pushPhoneSync() {
         val g = gatt ?: return
         val ch = syncChar ?: return
-        if (!telemetry.connected || !hasBleConnectPermission()) return
+        // Security gate: if BLE pairing PIN is not verified, stay connected only and send zero data
+        if (!telemetry.connected || !pinVerified || !hasBleConnectPermission()) return
 
         val epochSec = System.currentTimeMillis() / 1000L
         val payload = BlePacketCodec.encodePhoneSync(
@@ -306,11 +365,13 @@ class BleBikeService : Service() {
         val intent = Intent(BikeBroadcast.ACTION_TELEMETRY).apply {
             setPackage(packageName)
             putExtra(BikeBroadcast.EXTRA_CONNECTED, telemetry.connected)
-            putExtra(BikeBroadcast.EXTRA_TURN, telemetry.turn)
-            putExtra(BikeBroadcast.EXTRA_BRAKE, telemetry.brakeLevel)
+            putExtra(BikeBroadcast.EXTRA_PIN_VERIFIED, pinVerified)
+            putExtra(BikeBroadcast.EXTRA_TURN, if (pinVerified) telemetry.turn else "OFF")
+            putExtra(BikeBroadcast.EXTRA_BRAKE, if (pinVerified) telemetry.brakeLevel else 0)
             putExtra(BikeBroadcast.EXTRA_TAIL_MODE, telemetry.tailMode)
-            putExtra(BikeBroadcast.EXTRA_CRASH_SOS, telemetry.crashSos)
+            putExtra(BikeBroadcast.EXTRA_CRASH_SOS, pinVerified && telemetry.crashSos)
             putExtra(BikeBroadcast.EXTRA_TILT_DEG, telemetry.tiltDeg)
+            putExtra(BikeBroadcast.EXTRA_ALARM_STATE, if (pinVerified) telemetry.alarmState else "OFF")
             putExtra(BikeBroadcast.EXTRA_GPS_SPEED, gnssSnapshot.speedKmh)
             putExtra(BikeBroadcast.EXTRA_GNSS_SATS, gnssSnapshot.satsUsed)
             putExtra(BikeBroadcast.EXTRA_GNSS_ACC, gnssSnapshot.accuracyM)

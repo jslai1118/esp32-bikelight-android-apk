@@ -7,7 +7,8 @@ data class EmergencyContactConfig(
     val phone: String,
     val countdownSec: Int,
     val autoSendSms: Boolean,
-    val preferredMapApp: String // "google" or "amap"
+    val preferredMapApp: String, // "google" or "amap"
+    val pairingPin: String       // 4-8 alphanumeric BLE pairing PIN
 )
 
 object ContactPrefs {
@@ -17,6 +18,12 @@ object ContactPrefs {
     private const val KEY_COUNTDOWN = "countdown"
     private const val KEY_SMS = "auto_sms"
     private const val KEY_MAP_APP = "map_app"
+    private const val KEY_PAIRING_PIN = "pairing_pin"
+
+    fun sanitizePin(raw: String?): String {
+        val cleaned = (raw ?: "").uppercase().replace(Regex("[^A-Z0-9]"), "").take(8)
+        return if (cleaned.length >= 4) cleaned else "123456"
+    }
 
     fun load(context: Context): EmergencyContactConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -25,7 +32,8 @@ object ContactPrefs {
             phone = prefs.getString(KEY_PHONE, "0920046104") ?: "0920046104",
             countdownSec = prefs.getInt(KEY_COUNTDOWN, 10),
             autoSendSms = prefs.getBoolean(KEY_SMS, true),
-            preferredMapApp = prefs.getString(KEY_MAP_APP, "amap") ?: "amap"
+            preferredMapApp = prefs.getString(KEY_MAP_APP, "google") ?: "google",
+            pairingPin = sanitizePin(prefs.getString(KEY_PAIRING_PIN, "123456"))
         )
     }
 
@@ -37,6 +45,7 @@ object ContactPrefs {
             .putInt(KEY_COUNTDOWN, config.countdownSec.coerceIn(5, 30))
             .putBoolean(KEY_SMS, config.autoSendSms)
             .putString(KEY_MAP_APP, if (config.preferredMapApp == "amap") "amap" else "google")
+            .putString(KEY_PAIRING_PIN, sanitizePin(config.pairingPin))
             .apply()
     }
 }

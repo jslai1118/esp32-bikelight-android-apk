@@ -63,6 +63,17 @@
     </LinearLayout>
 
     <Button
+        android:id="@+id/btnOverlayDisarmTheft"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:backgroundTint="#D97706"
+        android:text="🔒 防盜警戒中 — 點此解除"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <Button
         android:id="@+id/btnOverlayCancelSos"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

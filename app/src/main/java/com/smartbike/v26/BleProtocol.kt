@@ -15,12 +15,17 @@ object BikeBleUuids {
 object BikeBroadcast {
     const val ACTION_TELEMETRY = "com.smartbike.v26.ACTION_TELEMETRY"
     const val ACTION_CANCEL_SOS = "com.smartbike.v26.ACTION_CANCEL_SOS"
+    const val ACTION_DISARM_THEFT = "com.smartbike.v26.ACTION_DISARM_THEFT"
+    const val ACTION_ARM_THEFT = "com.smartbike.v26.ACTION_ARM_THEFT"
+    const val ACTION_RETRY_PIN = "com.smartbike.v26.ACTION_RETRY_PIN"
     const val EXTRA_CONNECTED = "connected"
+    const val EXTRA_PIN_VERIFIED = "pinVerified"
     const val EXTRA_TURN = "turn"
     const val EXTRA_BRAKE = "brake"
     const val EXTRA_TAIL_MODE = "tailMode"
     const val EXTRA_CRASH_SOS = "crashSos"
     const val EXTRA_TILT_DEG = "tiltDeg"
+    const val EXTRA_ALARM_STATE = "alarmState"
     const val EXTRA_GPS_SPEED = "gpsSpeed"
     const val EXTRA_GNSS_SATS = "gnssSats"
     const val EXTRA_GNSS_ACC = "gnssAcc"
@@ -33,13 +38,15 @@ object BikeBroadcast {
 
 data class BikeTelemetry(
     val connected: Boolean = false,
+    val pinVerified: Boolean = false,
     val turn: String = "OFF",       // OFF | L | R | HAZ
     val brakeLevel: Int = 0,        // 0=OFF, 1=BRAKE_100, 2=ESS_STROBE
     val tailMode: String = "AUTO",  // AUTO | ON | OFF
     val crashSos: Boolean = false,
     val tiltDeg: Int = 0,
     val ldrValue: Int = 0,
-    val batteryPct: Int = 100
+    val batteryPct: Int = 100,
+    val alarmState: String = "OFF"  // OFF | ARMED | GRACE | ALARM
 )
 
 object BlePacketCodec {
@@ -53,13 +60,15 @@ object BlePacketCodec {
         }
         return BikeTelemetry(
             connected = true,
+            pinVerified = map["AUTH"] != "0",
             turn = map["T"] ?: "OFF",
             brakeLevel = map["B"]?.toIntOrNull() ?: 0,
             tailMode = map["M"] ?: "AUTO",
             crashSos = map["S"] == "1",
             tiltDeg = map["A"]?.toIntOrNull() ?: 0,
             ldrValue = map["L"]?.toIntOrNull() ?: 0,
-            batteryPct = map["P"]?.toIntOrNull() ?: 100
+            batteryPct = map["P"]?.toIntOrNull() ?: 100,
+            alarmState = map["ALM"] ?: "OFF"
         )
     }
 

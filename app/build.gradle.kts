@@ -11,11 +11,26 @@ android {
         applicationId = "com.smartbike.v26"
         minSdk = 26
         targetSdk = 34
-        versionCode = 262
-        versionName = "2.6.2"
+        versionCode = 263
+        versionName = "2.6.3"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            val persistentKs = file("smartbike-debug.jks")
+            if (persistentKs.exists()) {
+                storeFile = persistentKs
+                storePassword = "smartbike263"
+                keyAlias = "smartbike"
+                keyPassword = "smartbike263"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

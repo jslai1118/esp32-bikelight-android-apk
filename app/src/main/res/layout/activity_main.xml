@@ -39,6 +39,17 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
+        <Button
+            android:id="@+id/btnDisarmTheft"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="#D97706"
+            android:text="🔒 防盜警戒中 — 點此從手機解除防盜"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- Turn Signals Row -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -141,15 +152,36 @@
             android:text="關閉懸浮儀表"
             android:textColor="#CBD5E1" />
 
-        <!-- Emergency Contact Settings -->
+        <Button
+            android:id="@+id/btnArmTheft"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#334155"
+            android:text="🔒 從手機啟動防盜警戒（BLE 保持連線）"
+            android:textColor="#FDE68A"
+            android:visibility="gone" />
+
+        <!-- BLE Pairing PIN & Emergency Contact Settings -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="摔車自動電話通報聯絡人"
+            android:text="BLE 配對碼與摔車聯絡人設定"
             android:textColor="#F8FAFC"
             android:textSize="15sp"
             android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/etPairingPin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="BLE 配對碼 (4-8位英數，不符僅連線不傳資料)"
+            android:inputType="textVisiblePassword"
+            android:maxLength="8"
+            android:textColor="#FDE68A"
+            android:textColorHint="#64748B" />
 
         <EditText
             android:id="@+id/etContactName"

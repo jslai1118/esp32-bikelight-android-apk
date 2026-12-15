@@ -39,6 +39,8 @@ class FloatingHudService : Service() {
     private var lastGnssSats = 0
     private var lastGnssAcc = 99f
     private var lastConnected = false
+    private var lastPinVerified = false
+    private var lastAlarmState = "OFF"
     private var sosRemaining = 0
     private var sosDispatched = false
     private var isTranslucent = false
@@ -47,16 +49,22 @@ class FloatingHudService : Service() {
         override fun run() {
             blinkPhase = !blinkPhase
             renderHud()
-            handler.postDelayed(this, 450L)
+            handler.postDelayed(this, 400L)
         }
     }
 
     private val telemetryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != BikeBroadcast.ACTION_TELEMETRY) return
+            val nextTurn = intent.getStringExtra(BikeBroadcast.EXTRA_TURN) ?: "OFF"
+            if (nextTurn != "OFF" && lastTurn == "OFF") {
+                blinkPhase = true
+            }
             lastConnected = intent.getBooleanExtra(BikeBroadcast.EXTRA_CONNECTED, false)
-            lastTurn = intent.getStringExtra(BikeBroadcast.EXTRA_TURN) ?: "OFF"
+            lastPinVerified = intent.getBooleanExtra(BikeBroadcast.EXTRA_PIN_VERIFIED, false)
+            lastTurn = nextTurn
             lastBrake = intent.getIntExtra(BikeBroadcast.EXTRA_BRAKE, 0)
+            lastAlarmState = intent.getStringExtra(BikeBroadcast.EXTRA_ALARM_STATE) ?: "OFF"
             lastSpeed = intent.getFloatExtra(BikeBroadcast.EXTRA_GPS_SPEED, 0f)
             lastGnssSats = intent.getIntExtra(BikeBroadcast.EXTRA_GNSS_SATS, 0)
             lastGnssAcc = intent.getFloatExtra(BikeBroadcast.EXTRA_GNSS_ACC, 99f)
@@ -132,6 +140,10 @@ class FloatingHudService : Service() {
             sendBroadcast(Intent(BikeBroadcast.ACTION_CANCEL_SOS).setPackage(packageName))
         }
 
+        root.findViewById<Button>(R.id.btnOverlayDisarmTheft).setOnClickListener {
+            sendBroadcast(Intent(BikeBroadcast.ACTION_DISARM_THEFT).setPackage(packageName))
+        }
+
         windowManager.addView(root, params)
 
         ContextCompat.registerReceiver(
@@ -150,9 +162,11 @@ class FloatingHudService : Service() {
         val tvSpeed = root.findViewById<TextView>(R.id.tvHudSpeed)
         val tvMeta = root.findViewById<TextView>(R.id.tvHudMeta)
         val btnSosCancel = root.findViewById<Button>(R.id.btnOverlayCancelSos)
+        val btnDisarmTheft = root.findViewById<Button>(R.id.btnOverlayDisarmTheft)
 
-        val leftOn = (lastTurn == "L" || lastTurn == "HAZ") && blinkPhase
-        val rightOn = (lastTurn == "R" || lastTurn == "HAZ") && blinkPhase
+        val verified = lastConnected && lastPinVerified
+        val leftOn = verified && (lastTurn == "L" || lastTurn == "HAZ") && blinkPhase
+        val rightOn = verified && (lastTurn == "R" || lastTurn == "HAZ") && blinkPhase
 
         tvLeft.setBackgroundColor(if (leftOn) Color.parseColor("#F59E0B") else Color.parseColor("#1E293B"))
         tvLeft.setTextColor(if (leftOn) Color.parseColor("#0F172A") else Color.parseColor("#64748B"))
@@ -164,6 +178,11 @@ class FloatingHudService : Service() {
 
         val statusSuffix = when {
             !lastConnected -> "等待 BLE"
+            !lastPinVerified -> "配對碼未通過"
+            lastAlarmState == "ALARM" -> "防盜警報!"
+            lastAlarmState == "GRACE" -> "防盜移動!"
+            lastAlarmState == "ARMED" -> "防盜警戒中"
+            lastTurn == "HAZ" -> "雙黃燈閃爍"
             lastBrake == 2 -> "ESS 急煞!"
             lastBrake == 1 -> "煞車 100%"
             lastGnssSats > 0 -> String.format(Locale.US, "%d★ ±%.1fm", lastGnssSats, lastGnssAcc)
@@ -171,8 +190,25 @@ class FloatingHudService : Service() {
         }
         tvMeta.text = "${clockFmt.format(Date())} · $statusSuffix"
         tvMeta.setTextColor(
-            if (lastBrake > 0) Color.parseColor("#FB7185") else Color.parseColor("#94A3B8")
+            when {
+                lastConnected && !lastPinVerified -> Color.parseColor("#FBBF24")
+                lastAlarmState == "ALARM" || lastAlarmState == "GRACE" -> Color.parseColor("#FB7185")
+                lastAlarmState == "ARMED" || lastTurn == "HAZ" -> Color.parseColor("#FBBF24")
+                lastBrake > 0 -> Color.parseColor("#FB7185")
+                else -> Color.parseColor("#94A3B8")
+            }
         )
+
+        if (verified && lastAlarmState != "OFF") {
+            btnDisarmTheft.visibility = View.VISIBLE
+            btnDisarmTheft.text = when (lastAlarmState) {
+                "ALARM" -> "🚨 防盜警報鳴叫中 — 點此遠端解除"
+                "GRACE" -> "⚠ 偵測動車！點此立即解除防盜"
+                else -> "🔒 防盜警戒中（BLE 不斷線）— 點此解除"
+            }
+        } else {
+            btnDisarmTheft.visibility = View.GONE
+        }
 
         if (sosRemaining > 0 || sosDispatched) {
             btnSosCancel.visibility = View.VISIBLE

@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
@@ -31,14 +33,39 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDashGnss: TextView
     private lateinit var tvDashBrake: TextView
     private lateinit var btnCancelSos: Button
+    private lateinit var btnDisarmTheft: Button
+    private lateinit var btnArmTheft: Button
     private lateinit var btnStartOverlayMaps: Button
 
+    private lateinit var etPairingPin: EditText
     private lateinit var etName: EditText
     private lateinit var etPhone: EditText
     private lateinit var etCountdown: EditText
     private lateinit var cbSms: CheckBox
     private lateinit var rbMapGoogle: RadioButton
     private lateinit var rbMapAmap: RadioButton
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var blinkPhase = true
+    private var lastConnected = false
+    private var lastPinVerified = false
+    private var lastTurn = "OFF"
+    private var lastBrake = 0
+    private var lastAlarmState = "OFF"
+    private var lastSpeed = 0f
+    private var lastGnssSats = 0
+    private var lastGnssAcc = 99f
+    private var lastConstellations = "SEARCHING"
+    private var lastSosRemain = 0
+    private var lastSosDispatched = false
+
+    private val blinkRunnable = object : Runnable {
+        override fun run() {
+            blinkPhase = !blinkPhase
+            renderDashboard()
+            handler.postDelayed(this, 400L)
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -49,59 +76,104 @@ class MainActivity : AppCompatActivity() {
     private val telemetryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != BikeBroadcast.ACTION_TELEMETRY) return
-            val connected = intent.getBooleanExtra(BikeBroadcast.EXTRA_CONNECTED, false)
-            val turn = intent.getStringExtra(BikeBroadcast.EXTRA_TURN) ?: "OFF"
-            val brake = intent.getIntExtra(BikeBroadcast.EXTRA_BRAKE, 0)
-            val speed = intent.getFloatExtra(BikeBroadcast.EXTRA_GPS_SPEED, 0f)
-            val gnssSats = intent.getIntExtra(BikeBroadcast.EXTRA_GNSS_SATS, 0)
-            val gnssAcc = intent.getFloatExtra(BikeBroadcast.EXTRA_GNSS_ACC, 99f)
-            val constellations = intent.getStringExtra(BikeBroadcast.EXTRA_GNSS_CONSTELLATIONS) ?: "SEARCHING"
-            val sosRemain = intent.getIntExtra(BikeBroadcast.EXTRA_SOS_REMAINING, 0)
-            val sosDispatched = intent.getBooleanExtra(BikeBroadcast.EXTRA_SOS_DISPATCHED, false)
+            val nextTurn = intent.getStringExtra(BikeBroadcast.EXTRA_TURN) ?: "OFF"
+            if (nextTurn != "OFF" && lastTurn == "OFF") {
+                blinkPhase = true
+            }
+            lastConnected = intent.getBooleanExtra(BikeBroadcast.EXTRA_CONNECTED, false)
+            lastPinVerified = intent.getBooleanExtra(BikeBroadcast.EXTRA_PIN_VERIFIED, false)
+            lastTurn = nextTurn
+            lastBrake = intent.getIntExtra(BikeBroadcast.EXTRA_BRAKE, 0)
+            lastAlarmState = intent.getStringExtra(BikeBroadcast.EXTRA_ALARM_STATE) ?: "OFF"
+            lastSpeed = intent.getFloatExtra(BikeBroadcast.EXTRA_GPS_SPEED, 0f)
+            lastGnssSats = intent.getIntExtra(BikeBroadcast.EXTRA_GNSS_SATS, 0)
+            lastGnssAcc = intent.getFloatExtra(BikeBroadcast.EXTRA_GNSS_ACC, 99f)
+            lastConstellations = intent.getStringExtra(BikeBroadcast.EXTRA_GNSS_CONSTELLATIONS) ?: "SEARCHING"
+            lastSosRemain = intent.getIntExtra(BikeBroadcast.EXTRA_SOS_REMAINING, 0)
+            lastSosDispatched = intent.getBooleanExtra(BikeBroadcast.EXTRA_SOS_DISPATCHED, false)
+            renderDashboard()
+        }
+    }
 
-            tvBleStatus.text = if (connected) "● BLE 已連線至 ESP32" else "○ 等待 ESP32_BikeLight_v26 連線"
-            tvBleStatus.setTextColor(
-                if (connected) Color.parseColor("#34D399") else Color.parseColor("#94A3B8")
+    private fun renderDashboard() {
+        val verified = lastConnected && lastPinVerified
+
+        tvBleStatus.text = when {
+            !lastConnected -> "○ 等待 ESP32_BikeLight_v26 連線"
+            !lastPinVerified -> "◐ BLE 已連線（配對碼不符，不傳資料）"
+            lastAlarmState != "OFF" -> "● BLE 已連線 · 防盜警戒模式（不斷線）"
+            else -> "● BLE 已連線 · 配對碼已驗證"
+        }
+        tvBleStatus.setTextColor(
+            when {
+                !lastConnected -> Color.parseColor("#94A3B8")
+                !lastPinVerified -> Color.parseColor("#FBBF24")
+                lastAlarmState == "ALARM" || lastAlarmState == "GRACE" -> Color.parseColor("#FB7185")
+                else -> Color.parseColor("#34D399")
+            }
+        )
+
+        val leftOn = verified && (lastTurn == "L" || lastTurn == "HAZ") && blinkPhase
+        val rightOn = verified && (lastTurn == "R" || lastTurn == "HAZ") && blinkPhase
+        tvDashLeft.setBackgroundColor(if (leftOn) Color.parseColor("#F59E0B") else Color.parseColor("#1E293B"))
+        tvDashLeft.setTextColor(if (leftOn) Color.parseColor("#0F172A") else Color.parseColor("#64748B"))
+        tvDashRight.setBackgroundColor(if (rightOn) Color.parseColor("#F59E0B") else Color.parseColor("#1E293B"))
+        tvDashRight.setTextColor(if (rightOn) Color.parseColor("#0F172A") else Color.parseColor("#64748B"))
+
+        tvDashSpeed.text = String.format(Locale.US, "%.1f", lastSpeed)
+        tvDashGnss.text = if (lastGnssSats > 0) {
+            String.format(
+                Locale.US,
+                "GNSS 融合 · %d 顆衛星 (±%.1fm) · %s",
+                lastGnssSats,
+                lastGnssAcc,
+                lastConstellations
             )
+        } else {
+            "多星系 GNSS 搜尋中（GPS/GLO/GAL/BDS/QZSS）"
+        }
 
-            val leftOn = turn == "L" || turn == "HAZ"
-            val rightOn = turn == "R" || turn == "HAZ"
-            tvDashLeft.setBackgroundColor(if (leftOn) Color.parseColor("#F59E0B") else Color.parseColor("#1E293B"))
-            tvDashLeft.setTextColor(if (leftOn) Color.parseColor("#0F172A") else Color.parseColor("#64748B"))
-            tvDashRight.setBackgroundColor(if (rightOn) Color.parseColor("#F59E0B") else Color.parseColor("#1E293B"))
-            tvDashRight.setTextColor(if (rightOn) Color.parseColor("#0F172A") else Color.parseColor("#64748B"))
+        tvDashBrake.text = when {
+            lastConnected && !lastPinVerified -> "配對碼未通過：僅保持連線，未接收／傳送任何資料"
+            lastAlarmState == "ALARM" -> "🚨 防盜警報鳴叫中（BLE 保持連線，可一鍵解除）"
+            lastAlarmState == "GRACE" -> "⚠ 偵測車身移動！3 秒緩衝中（可從手機解除）"
+            lastAlarmState == "ARMED" -> "🔒 防盜警戒中（BLE 不中斷，隨時可手機解除）"
+            lastBrake == 2 -> "ESS 急減速爆閃中！"
+            lastBrake == 1 -> "煞車 100% 爆亮中"
+            lastTurn == "HAZ" -> "⚠ 雙黃警示燈閃爍中"
+            else -> "正常騎乘 · 多星系 GNSS 與時間同步中"
+        }
+        tvDashBrake.setTextColor(
+            when {
+                lastConnected && !lastPinVerified -> Color.parseColor("#FBBF24")
+                lastAlarmState == "ALARM" || lastAlarmState == "GRACE" || lastBrake > 0 -> Color.parseColor("#FB7185")
+                lastAlarmState == "ARMED" || lastTurn == "HAZ" -> Color.parseColor("#FBBF24")
+                else -> Color.parseColor("#94A3B8")
+            }
+        )
 
-            tvDashSpeed.text = String.format(Locale.US, "%.1f", speed)
-            tvDashGnss.text = if (gnssSats > 0) {
-                String.format(
-                    Locale.US,
-                    "GNSS 融合 · %d 顆衛星 (±%.1fm) · %s",
-                    gnssSats,
-                    gnssAcc,
-                    constellations
-                )
+        if (verified && lastAlarmState != "OFF") {
+            btnDisarmTheft.visibility = View.VISIBLE
+            btnDisarmTheft.text = when (lastAlarmState) {
+                "ALARM" -> "🚨 防盜警報鳴叫中 — 點此從手機解除防盜"
+                "GRACE" -> "⚠ 偵測移動！點此立即從手機解除防盜"
+                else -> "🔒 防盜警戒中 — 點此從手機解除防盜"
+            }
+            btnArmTheft.visibility = View.GONE
+        } else {
+            btnDisarmTheft.visibility = View.GONE
+            btnArmTheft.visibility = if (verified) View.VISIBLE else View.GONE
+        }
+
+        if (lastSosRemain > 0 || lastSosDispatched) {
+            btnCancelSos.visibility = View.VISIBLE
+            btnCancelSos.text = if (lastSosDispatched) {
+                "已撥號緊急聯絡人（點此遠端解除車燈 SOS）"
             } else {
-                "多星系 GNSS 搜尋中（GPS/GLO/GAL/BDS/QZSS）"
+                "偵測摔車！${lastSosRemain} 秒後自動撥號 — 點此取消"
             }
-            tvDashBrake.text = when (brake) {
-                2 -> "ESS 急減速爆閃中！"
-                1 -> "煞車 100% 爆亮中"
-                else -> "正常騎乘 · 多星系 GNSS 與時間同步中"
-            }
-            tvDashBrake.setTextColor(
-                if (brake > 0) Color.parseColor("#FB7185") else Color.parseColor("#94A3B8")
-            )
-
-            if (sosRemain > 0 || sosDispatched) {
-                btnCancelSos.visibility = View.VISIBLE
-                btnCancelSos.text = if (sosDispatched) {
-                    "已撥號緊急聯絡人（點此遠端解除車燈 SOS）"
-                } else {
-                    "偵測摔車！${sosRemain} 秒後自動撥號 — 點此取消"
-                }
-            } else {
-                btnCancelSos.visibility = View.GONE
-            }
+        } else {
+            btnCancelSos.visibility = View.GONE
         }
     }
 
@@ -116,8 +188,11 @@ class MainActivity : AppCompatActivity() {
         tvDashGnss = findViewById(R.id.tvDashGnss)
         tvDashBrake = findViewById(R.id.tvDashBrake)
         btnCancelSos = findViewById(R.id.btnCancelSos)
+        btnDisarmTheft = findViewById(R.id.btnDisarmTheft)
+        btnArmTheft = findViewById(R.id.btnArmTheft)
         btnStartOverlayMaps = findViewById(R.id.btnStartOverlayMaps)
 
+        etPairingPin = findViewById(R.id.etPairingPin)
         etName = findViewById(R.id.etContactName)
         etPhone = findViewById(R.id.etContactPhone)
         etCountdown = findViewById(R.id.etCountdownSec)
@@ -126,6 +201,7 @@ class MainActivity : AppCompatActivity() {
         rbMapAmap = findViewById(R.id.rbMapAmap)
 
         val saved = ContactPrefs.load(this)
+        etPairingPin.setText(saved.pairingPin)
         etName.setText(saved.name)
         etPhone.setText(saved.phone)
         etCountdown.setText(saved.countdownSec.toString())
@@ -142,6 +218,8 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnSaveContact).setOnClickListener {
             val sec = etCountdown.text.toString().toIntOrNull() ?: 15
+            val cleanPin = ContactPrefs.sanitizePin(etPairingPin.text.toString())
+            etPairingPin.setText(cleanPin)
             ContactPrefs.save(
                 this,
                 EmergencyContactConfig(
@@ -149,11 +227,23 @@ class MainActivity : AppCompatActivity() {
                     phone = etPhone.text.toString().trim(),
                     countdownSec = sec,
                     autoSendSms = cbSms.isChecked,
-                    preferredMapApp = if (rbMapAmap.isChecked) "amap" else "google"
+                    preferredMapApp = if (rbMapAmap.isChecked) "amap" else "google",
+                    pairingPin = cleanPin
                 )
             )
             updateLaunchButtonLabel()
-            Toast.makeText(this, "已儲存導航與摔車通報設定", Toast.LENGTH_SHORT).show()
+            sendBroadcast(Intent(BikeBroadcast.ACTION_RETRY_PIN).setPackage(packageName))
+            Toast.makeText(this, "已儲存配對碼（$cleanPin）與聯絡人設定", Toast.LENGTH_SHORT).show()
+        }
+
+        btnDisarmTheft.setOnClickListener {
+            sendBroadcast(Intent(BikeBroadcast.ACTION_DISARM_THEFT).setPackage(packageName))
+            Toast.makeText(this, "已傳送 BLE 遠端解除防盜指令", Toast.LENGTH_SHORT).show()
+        }
+
+        btnArmTheft.setOnClickListener {
+            sendBroadcast(Intent(BikeBroadcast.ACTION_ARM_THEFT).setPackage(packageName))
+            Toast.makeText(this, "已傳送啟動防盜警戒（BLE 保持連線）", Toast.LENGTH_SHORT).show()
         }
 
         btnStartOverlayMaps.setOnClickListener {
@@ -200,10 +290,12 @@ class MainActivity : AppCompatActivity() {
             IntentFilter(BikeBroadcast.ACTION_TELEMETRY),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        handler.post(blinkRunnable)
     }
 
     override fun onStop() {
         super.onStop()
+        handler.removeCallbacks(blinkRunnable)
         unregisterReceiver(telemetryReceiver)
     }
 
