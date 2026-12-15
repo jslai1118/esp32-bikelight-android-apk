@@ -1,6 +1,16 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+val embeddedKeystoreB64 = file("smartbike-debug.p12.b64")
+val fixedKeystoreFile = layout.buildDirectory.file("signing/smartbike-debug.p12").get().asFile
+if (embeddedKeystoreB64.exists()) {
+    fixedKeystoreFile.parentFile.mkdirs()
+    val cleanBase64 = embeddedKeystoreB64.readText().replace(Regex("\\s+"), "")
+    fixedKeystoreFile.writeBytes(Base64.getDecoder().decode(cleanBase64))
 }
 
 android {
@@ -11,18 +21,18 @@ android {
         applicationId = "com.smartbike.v26"
         minSdk = 26
         targetSdk = 34
-        versionCode = 263
-        versionName = "2.6.3"
+        versionCode = 264
+        versionName = "2.6.4"
     }
 
     signingConfigs {
         getByName("debug") {
-            val persistentKs = file("smartbike-debug.jks")
-            if (persistentKs.exists()) {
-                storeFile = persistentKs
-                storePassword = "smartbike263"
+            if (fixedKeystoreFile.exists()) {
+                storeFile = fixedKeystoreFile
+                storeType = "PKCS12"
+                storePassword = "smartbike264"
                 keyAlias = "smartbike"
-                keyPassword = "smartbike263"
+                keyPassword = "smartbike264"
             }
         }
     }
@@ -33,6 +43,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

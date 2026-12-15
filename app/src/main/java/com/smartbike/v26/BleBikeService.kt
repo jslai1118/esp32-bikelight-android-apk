@@ -28,6 +28,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelUuid
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
@@ -50,6 +51,8 @@ class BleBikeService : Service() {
     private var gnssSnapshot = GnssFusionSnapshot()
     private var isScanning = false
     private var pinVerified = false
+    private var servicesDiscovered = false
+    private var lastCmdWriteMs = 0L
     private var pendingSosAck = 0
 
     private val commandReceiver = object : BroadcastReceiver() {
@@ -67,11 +70,18 @@ class BleBikeService : Service() {
                         writeCommand("DISARM_THEFT")
                         telemetry = telemetry.copy(alarmState = "OFF")
                         broadcastState()
+                        // Safety retry in case a previous GATT write was still in flight
+                        handler.postDelayed({
+                            if (telemetry.connected && pinVerified) {
+                                writeCommand("DISARM_THEFT")
+                            }
+                        }, 320L)
                     }
                 }
                 BikeBroadcast.ACTION_ARM_THEFT -> {
                     if (pinVerified) {
                         writeCommand("ARM_THEFT")
+                        telemetry = telemetry.copy(alarmState = "ARMED")
                         broadcastState()
                     }
                 }
@@ -161,7 +171,7 @@ class BleBikeService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("ESP32 智慧車燈 v2.6.3")
+            .setContentTitle("ESP32 智慧車燈 v2.6.4")
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(openIntent)
@@ -213,18 +223,40 @@ class BleBikeService : Service() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 pinVerified = false
+                servicesDiscovered = false
                 telemetry = BikeTelemetry(connected = true, pinVerified = false)
-                updateNotification("BLE 已連線 · 等待配對碼驗證（不傳資料）")
-                g.discoverServices()
+                updateNotification("BLE 已連線 · 協商 MTU 並驗證配對碼...")
+                // v2.6.4: Request 128-byte ATT MTU so full telemetry (including ALM=ARMED) is never truncated at 20 bytes
+                val requested = g.requestMtu(128)
+                if (!requested) {
+                    servicesDiscovered = true
+                    g.discoverServices()
+                } else {
+                    handler.postDelayed({
+                        if (!servicesDiscovered && telemetry.connected) {
+                            servicesDiscovered = true
+                            g.discoverServices()
+                        }
+                    }, 700L)
+                }
                 broadcastState()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 pinVerified = false
+                servicesDiscovered = false
                 telemetry = BikeTelemetry(connected = false, pinVerified = false)
                 syncChar = null
                 cmdChar = null
                 updateNotification("BLE 已斷線，等待車燈重連...")
                 broadcastState()
                 handler.postDelayed({ startBleScan() }, 2500L)
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            if (!servicesDiscovered) {
+                servicesDiscovered = true
+                g.discoverServices()
             }
         }
 
@@ -323,6 +355,8 @@ class BleBikeService : Service() {
         val ch = syncChar ?: return
         // Security gate: if BLE pairing PIN is not verified, stay connected only and send zero data
         if (!telemetry.connected || !pinVerified || !hasBleConnectPermission()) return
+        // Avoid GATT write collision right after ARM_THEFT / DISARM_THEFT / PIN commands
+        if (SystemClock.elapsedRealtime() - lastCmdWriteMs < 800L) return
 
         val epochSec = System.currentTimeMillis() / 1000L
         val payload = BlePacketCodec.encodePhoneSync(
@@ -350,10 +384,13 @@ class BleBikeService : Service() {
         val g = gatt ?: return
         val ch = cmdChar ?: return
         if (!hasBleConnectPermission()) return
+        lastCmdWriteMs = SystemClock.elapsedRealtime()
         val data = cmd.toByteArray(Charsets.UTF_8)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             g.writeCharacteristic(ch, data, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
         } else {
+            @Suppress("DEPRECATION")
+            ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             @Suppress("DEPRECATION")
             ch.value = data
             @Suppress("DEPRECATION")

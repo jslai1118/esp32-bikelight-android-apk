@@ -26,6 +26,8 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var tvAppVersion: TextView
+    private lateinit var tvFooterVersion: TextView
     private lateinit var tvBleStatus: TextView
     private lateinit var tvDashLeft: TextView
     private lateinit var tvDashRight: TextView
@@ -152,17 +154,33 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
+        // v2.6.4: Always show BOTH 開啟防盜 and 關閉防盜 controls when verified so disarm is never hidden
+        btnArmTheft.isEnabled = verified
+        btnDisarmTheft.isEnabled = verified
         if (verified && lastAlarmState != "OFF") {
-            btnDisarmTheft.visibility = View.VISIBLE
+            btnDisarmTheft.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (lastAlarmState == "ALARM" || lastAlarmState == "GRACE") {
+                    Color.parseColor("#E11D48")
+                } else {
+                    Color.parseColor("#D97706")
+                }
+            )
             btnDisarmTheft.text = when (lastAlarmState) {
-                "ALARM" -> "🚨 防盜警報鳴叫中 — 點此從手機解除防盜"
-                "GRACE" -> "⚠ 偵測移動！點此立即從手機解除防盜"
-                else -> "🔒 防盜警戒中 — 點此從手機解除防盜"
+                "ALARM" -> "🚨 關閉防盜警報"
+                "GRACE" -> "⚠ 關閉防盜（動車）"
+                else -> "🔓 關閉防盜（警戒中）"
             }
-            btnArmTheft.visibility = View.GONE
+            btnArmTheft.text = "🔒 防盜警戒中"
+            btnArmTheft.alpha = 0.65f
+            btnDisarmTheft.alpha = 1.0f
         } else {
-            btnDisarmTheft.visibility = View.GONE
-            btnArmTheft.visibility = if (verified) View.VISIBLE else View.GONE
+            btnDisarmTheft.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                Color.parseColor("#0F766E")
+            )
+            btnDisarmTheft.text = "🔓 關閉防盜"
+            btnArmTheft.text = "🔒 開啟防盜"
+            btnArmTheft.alpha = if (verified) 1.0f else 0.45f
+            btnDisarmTheft.alpha = if (verified) 1.0f else 0.45f
         }
 
         if (lastSosRemain > 0 || lastSosDispatched) {
@@ -181,6 +199,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        tvAppVersion = findViewById(R.id.tvAppVersion)
+        tvFooterVersion = findViewById(R.id.tvFooterVersion)
         tvBleStatus = findViewById(R.id.tvBleStatus)
         tvDashLeft = findViewById(R.id.tvDashLeft)
         tvDashRight = findViewById(R.id.tvDashRight)
@@ -191,6 +211,22 @@ class MainActivity : AppCompatActivity() {
         btnDisarmTheft = findViewById(R.id.btnDisarmTheft)
         btnArmTheft = findViewById(R.id.btnArmTheft)
         btnStartOverlayMaps = findViewById(R.id.btnStartOverlayMaps)
+
+        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
+        val vName = pkgInfo.versionName ?: "2.6.4"
+        val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.versionCode.toLong()
+        }
+        tvAppVersion.text = "v$vName"
+        tvFooterVersion.text = "ESP32 智慧車燈 App v$vName (Build $vCode) · 固定簽章直接覆蓋更新"
 
         etPairingPin = findViewById(R.id.etPairingPin)
         etName = findViewById(R.id.etContactName)
@@ -238,12 +274,12 @@ class MainActivity : AppCompatActivity() {
 
         btnDisarmTheft.setOnClickListener {
             sendBroadcast(Intent(BikeBroadcast.ACTION_DISARM_THEFT).setPackage(packageName))
-            Toast.makeText(this, "已傳送 BLE 遠端解除防盜指令", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已傳送 BLE 關閉防盜指令", Toast.LENGTH_SHORT).show()
         }
 
         btnArmTheft.setOnClickListener {
             sendBroadcast(Intent(BikeBroadcast.ACTION_ARM_THEFT).setPackage(packageName))
-            Toast.makeText(this, "已傳送啟動防盜警戒（BLE 保持連線）", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已傳送 BLE 開啟防盜指令（BLE 保持連線）", Toast.LENGTH_SHORT).show()
         }
 
         btnStartOverlayMaps.setOnClickListener {

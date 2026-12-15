@@ -11,13 +11,34 @@
         android:orientation="vertical"
         android:padding="20dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="#F8FAFC"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/app_name"
+                android:textColor="#F8FAFC"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvAppVersion"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="#1E293B"
+                android:fontFamily="monospace"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="v2.6.4"
+                android:textColor="#38BDF8"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tvBleStatus"
@@ -39,16 +60,35 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <Button
-            android:id="@+id/btnDisarmTheft"
+        <!-- Always-visible Anti-Theft Dual Controls (Arm & Disarm side-by-side) -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:backgroundTint="#D97706"
-            android:text="🔒 防盜警戒中 — 點此從手機解除防盜"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold"
-            android:visibility="gone" />
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnArmTheft"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:backgroundTint="#334155"
+                android:text="🔒 開啟防盜"
+                android:textColor="#FDE68A"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnDisarmTheft"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:backgroundTint="#0F766E"
+                android:text="🔓 關閉防盜"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <!-- Turn Signals Row -->
         <LinearLayout
@@ -152,16 +192,6 @@
             android:text="關閉懸浮儀表"
             android:textColor="#CBD5E1" />
 
-        <Button
-            android:id="@+id/btnArmTheft"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:backgroundTint="#334155"
-            android:text="🔒 從手機啟動防盜警戒（BLE 保持連線）"
-            android:textColor="#FDE68A"
-            android:visibility="gone" />
-
         <!-- BLE Pairing PIN & Emergency Contact Settings -->
         <TextView
             android:layout_width="wrap_content"
@@ -261,5 +291,16 @@
             android:backgroundTint="#0F766E"
             android:text="儲存聯絡人與地圖設定"
             android:textColor="#FFFFFF" />
+
+        <TextView
+            android:id="@+id/tvFooterVersion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:text="ESP32 智慧車燈 App v2.6.4 (Build 264) · 固定簽章直接覆蓋更新"
+            android:textColor="#64748B"
+            android:textSize="11sp" />
     </LinearLayout>
 </ScrollView>

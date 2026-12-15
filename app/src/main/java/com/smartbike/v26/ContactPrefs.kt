@@ -22,7 +22,7 @@ object ContactPrefs {
 
     fun sanitizePin(raw: String?): String {
         val cleaned = (raw ?: "").uppercase().replace(Regex("[^A-Z0-9]"), "").take(8)
-        return if (cleaned.length >= 4) cleaned else "123456"
+        return if (cleaned.length >= 4) cleaned else "1118"
     }
 
     fun load(context: Context): EmergencyContactConfig {
@@ -33,7 +33,7 @@ object ContactPrefs {
             countdownSec = prefs.getInt(KEY_COUNTDOWN, 10),
             autoSendSms = prefs.getBoolean(KEY_SMS, true),
             preferredMapApp = prefs.getString(KEY_MAP_APP, "google") ?: "google",
-            pairingPin = sanitizePin(prefs.getString(KEY_PAIRING_PIN, "123456"))
+            pairingPin = sanitizePin(prefs.getString(KEY_PAIRING_PIN, "1118"))
         )
     }
 
