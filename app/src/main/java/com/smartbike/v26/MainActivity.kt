@@ -16,10 +16,13 @@ import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.util.Locale
@@ -28,7 +31,16 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tvAppVersion: TextView
     private lateinit var tvFooterVersion: TextView
+    private lateinit var btnTabDashboard: Button
+    private lateinit var btnTabSettings: Button
+    private lateinit var panelDashboard: LinearLayout
+    private lateinit var panelSettings: LinearLayout
+
+    // Dashboard Views
     private lateinit var tvBleStatus: TextView
+    private lateinit var layoutTheftAlertBanner: LinearLayout
+    private lateinit var tvTheftAlertMsg: TextView
+    private lateinit var btnSilenceTheftAlarm: Button
     private lateinit var tvDashLeft: TextView
     private lateinit var tvDashRight: TextView
     private lateinit var tvDashSpeed: TextView
@@ -38,28 +50,48 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDisarmTheft: Button
     private lateinit var btnArmTheft: Button
     private lateinit var btnStartOverlayMaps: Button
+    private lateinit var tvSettingsSummary: TextView
+    private lateinit var btnQuickOpenSettings: Button
 
+    // In-App Full-Screen SOS Overlay Views
+    private lateinit var sosFullscreenOverlay: FrameLayout
+    private lateinit var tvSosFullTitle: TextView
+    private lateinit var tvSosFullCountdown: TextView
+    private lateinit var tvSosFullDetail: TextView
+    private lateinit var btnSosFullCancel: Button
+    private var sosPopupDialog: AlertDialog? = null
+
+    // Dedicated In-App Settings Views
     private lateinit var etPairingPin: EditText
     private lateinit var etName: EditText
     private lateinit var etPhone: EditText
     private lateinit var etCountdown: EditText
     private lateinit var cbSms: CheckBox
-    private lateinit var rbMapGoogle: RadioButton
-    private lateinit var rbMapAmap: RadioButton
+    private lateinit var cbTheftPhoneAlarm: CheckBox
+    private lateinit var cbTurnSignalSound: CheckBox
+    private lateinit var rbNavGoogle: RadioButton
+    private lateinit var rbNavAmap: RadioButton
+    private lateinit var rbSmsGoogle: RadioButton
+    private lateinit var rbSmsAmap: RadioButton
+    private lateinit var rbSosFullscreen: RadioButton
+    private lateinit var rbSosPopup: RadioButton
 
     private val handler = Handler(Looper.getMainLooper())
+    private var activeTab = "dashboard"
     private var blinkPhase = true
     private var lastConnected = false
     private var lastPinVerified = false
     private var lastTurn = "OFF"
     private var lastBrake = 0
     private var lastAlarmState = "OFF"
+    private var lastTheftSirenActive = false
     private var lastSpeed = 0f
     private var lastGnssSats = 0
     private var lastGnssAcc = 99f
     private var lastConstellations = "SEARCHING"
     private var lastSosRemain = 0
     private var lastSosDispatched = false
+    private var lastTiltDeg = 0
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -87,14 +119,29 @@ class MainActivity : AppCompatActivity() {
             lastTurn = nextTurn
             lastBrake = intent.getIntExtra(BikeBroadcast.EXTRA_BRAKE, 0)
             lastAlarmState = intent.getStringExtra(BikeBroadcast.EXTRA_ALARM_STATE) ?: "OFF"
+            lastTheftSirenActive = intent.getBooleanExtra(BikeBroadcast.EXTRA_THEFT_SIREN_ACTIVE, false)
             lastSpeed = intent.getFloatExtra(BikeBroadcast.EXTRA_GPS_SPEED, 0f)
             lastGnssSats = intent.getIntExtra(BikeBroadcast.EXTRA_GNSS_SATS, 0)
             lastGnssAcc = intent.getFloatExtra(BikeBroadcast.EXTRA_GNSS_ACC, 99f)
             lastConstellations = intent.getStringExtra(BikeBroadcast.EXTRA_GNSS_CONSTELLATIONS) ?: "SEARCHING"
             lastSosRemain = intent.getIntExtra(BikeBroadcast.EXTRA_SOS_REMAINING, 0)
             lastSosDispatched = intent.getBooleanExtra(BikeBroadcast.EXTRA_SOS_DISPATCHED, false)
+            lastTiltDeg = intent.getIntExtra(BikeBroadcast.EXTRA_TILT_DEG, 0)
             renderDashboard()
         }
+    }
+
+    private fun switchTab(tab: String) {
+        activeTab = tab
+        val isSettings = tab == "settings"
+        panelDashboard.visibility = if (isSettings) View.GONE else View.VISIBLE
+        panelSettings.visibility = if (isSettings) View.VISIBLE else View.GONE
+        btnTabDashboard.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            Color.parseColor(if (!isSettings) "#2563EB" else "#1E293B")
+        )
+        btnTabSettings.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            Color.parseColor(if (isSettings) "#2563EB" else "#1E293B")
+        )
     }
 
     private fun renderDashboard() {
@@ -114,6 +161,18 @@ class MainActivity : AppCompatActivity() {
                 else -> Color.parseColor("#34D399")
             }
         )
+
+        if (verified && (lastAlarmState == "ALARM" || lastTheftSirenActive)) {
+            layoutTheftAlertBanner.visibility = View.VISIBLE
+            tvTheftAlertMsg.text = if (lastTheftSirenActive) {
+                "🚨 防盜警報觸發！手機通知與警報聲響起中"
+            } else {
+                "🚨 車身防盜警報鳴叫中（手機警報已靜音）"
+            }
+            btnSilenceTheftAlarm.visibility = if (lastTheftSirenActive) View.VISIBLE else View.GONE
+        } else {
+            layoutTheftAlertBanner.visibility = View.GONE
+        }
 
         val leftOn = verified && (lastTurn == "L" || lastTurn == "HAZ") && blinkPhase
         val rightOn = verified && (lastTurn == "R" || lastTurn == "HAZ") && blinkPhase
@@ -137,7 +196,7 @@ class MainActivity : AppCompatActivity() {
 
         tvDashBrake.text = when {
             lastConnected && !lastPinVerified -> "配對碼未通過：僅保持連線，未接收／傳送任何資料"
-            lastAlarmState == "ALARM" -> "🚨 防盜警報鳴叫中（BLE 保持連線，可一鍵解除）"
+            lastAlarmState == "ALARM" -> "🚨 防盜警報鳴叫中（手機通知＋警報聲已啟動）"
             lastAlarmState == "GRACE" -> "⚠ 偵測車身移動！3 秒緩衝中（可從手機解除）"
             lastAlarmState == "ARMED" -> "🔒 防盜警戒中（BLE 不中斷，隨時可手機解除）"
             lastBrake == 2 -> "ESS 急減速爆閃中！"
@@ -154,7 +213,6 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        // v2.6.4: Always show BOTH 開啟防盜 and 關閉防盜 controls when verified so disarm is never hidden
         btnArmTheft.isEnabled = verified
         btnDisarmTheft.isEnabled = verified
         if (verified && lastAlarmState != "OFF") {
@@ -183,15 +241,70 @@ class MainActivity : AppCompatActivity() {
             btnDisarmTheft.alpha = if (verified) 1.0f else 0.45f
         }
 
-        if (lastSosRemain > 0 || lastSosDispatched) {
-            btnCancelSos.visibility = View.VISIBLE
-            btnCancelSos.text = if (lastSosDispatched) {
-                "已撥號緊急聯絡人（點此遠端解除車燈 SOS）"
+        renderSosPresentation()
+    }
+
+    private fun renderSosPresentation() {
+        val sosActive = lastSosRemain > 0 || lastSosDispatched
+        if (!sosActive) {
+            btnCancelSos.visibility = View.GONE
+            sosFullscreenOverlay.visibility = View.GONE
+            sosPopupDialog?.dismiss()
+            sosPopupDialog = null
+            return
+        }
+
+        val cfg = ContactPrefs.load(this)
+        btnCancelSos.visibility = View.VISIBLE
+        btnCancelSos.text = if (lastSosDispatched) {
+            "已撥號緊急聯絡人（點此遠端解除車燈 SOS）"
+        } else {
+            "偵測摔車！${lastSosRemain} 秒後自動撥號 — 點此取消"
+        }
+
+        val smsMapLabel = if (cfg.smsMapApp == "amap") "高德地圖" else "Google Maps"
+        val detailMsg = String.format(
+            Locale.US,
+            "聯絡人：%s (%s)\n傾角 %d° · 時速 %.1f km/h · 定位簡訊：%s",
+            cfg.name,
+            cfg.phone,
+            lastTiltDeg,
+            lastSpeed,
+            smsMapLabel
+        )
+
+        if (cfg.sosDisplayMode == "popup") {
+            sosFullscreenOverlay.visibility = View.GONE
+            val popupBody = if (lastSosDispatched) {
+                "已自動撥號並發送定位簡訊！\n\n$detailMsg"
             } else {
-                "偵測摔車！${lastSosRemain} 秒後自動撥號 — 點此取消"
+                "偵測到單車摔車倒地，將於 ${lastSosRemain} 秒後自動求救！\n\n$detailMsg"
+            }
+            val dlg = sosPopupDialog
+            if (dlg == null || !dlg.isShowing) {
+                sosPopupDialog = AlertDialog.Builder(this)
+                    .setTitle("🆘 摔車 SOS 緊急求救")
+                    .setMessage(popupBody)
+                    .setCancelable(false)
+                    .setPositiveButton("我沒事，取消 SOS") { _, _ ->
+                        sendBroadcast(Intent(BikeBroadcast.ACTION_CANCEL_SOS).setPackage(packageName))
+                    }
+                    .show()
+            } else {
+                dlg.setMessage(popupBody)
             }
         } else {
-            btnCancelSos.visibility = View.GONE
+            // Default v2.6.5 in-app mode: Full-Screen SOS Takeover
+            sosPopupDialog?.dismiss()
+            sosPopupDialog = null
+            sosFullscreenOverlay.visibility = View.VISIBLE
+            tvSosFullTitle.text = if (lastSosDispatched) {
+                "已自動撥打緊急聯絡人並送出定位簡訊"
+            } else {
+                "偵測到摔車倒地！即將自動求救"
+            }
+            tvSosFullCountdown.text = if (lastSosDispatched) "已通報" else "${lastSosRemain}s"
+            tvSosFullDetail.text = detailMsg
         }
     }
 
@@ -201,7 +314,15 @@ class MainActivity : AppCompatActivity() {
 
         tvAppVersion = findViewById(R.id.tvAppVersion)
         tvFooterVersion = findViewById(R.id.tvFooterVersion)
+        btnTabDashboard = findViewById(R.id.btnTabDashboard)
+        btnTabSettings = findViewById(R.id.btnTabSettings)
+        panelDashboard = findViewById(R.id.panelDashboard)
+        panelSettings = findViewById(R.id.panelSettings)
+
         tvBleStatus = findViewById(R.id.tvBleStatus)
+        layoutTheftAlertBanner = findViewById(R.id.layoutTheftAlertBanner)
+        tvTheftAlertMsg = findViewById(R.id.tvTheftAlertMsg)
+        btnSilenceTheftAlarm = findViewById(R.id.btnSilenceTheftAlarm)
         tvDashLeft = findViewById(R.id.tvDashLeft)
         tvDashRight = findViewById(R.id.tvDashRight)
         tvDashSpeed = findViewById(R.id.tvDashSpeed)
@@ -211,6 +332,14 @@ class MainActivity : AppCompatActivity() {
         btnDisarmTheft = findViewById(R.id.btnDisarmTheft)
         btnArmTheft = findViewById(R.id.btnArmTheft)
         btnStartOverlayMaps = findViewById(R.id.btnStartOverlayMaps)
+        tvSettingsSummary = findViewById(R.id.tvSettingsSummary)
+        btnQuickOpenSettings = findViewById(R.id.btnQuickOpenSettings)
+
+        sosFullscreenOverlay = findViewById(R.id.sosFullscreenOverlay)
+        tvSosFullTitle = findViewById(R.id.tvSosFullTitle)
+        tvSosFullCountdown = findViewById(R.id.tvSosFullCountdown)
+        tvSosFullDetail = findViewById(R.id.tvSosFullDetail)
+        btnSosFullCancel = findViewById(R.id.btnSosFullCancel)
 
         val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
@@ -218,7 +347,7 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             packageManager.getPackageInfo(packageName, 0)
         }
-        val vName = pkgInfo.versionName ?: "2.6.4"
+        val vName = pkgInfo.versionName ?: "2.6.5"
         val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             pkgInfo.longVersionCode
         } else {
@@ -233,24 +362,24 @@ class MainActivity : AppCompatActivity() {
         etPhone = findViewById(R.id.etContactPhone)
         etCountdown = findViewById(R.id.etCountdownSec)
         cbSms = findViewById(R.id.cbAutoSms)
-        rbMapGoogle = findViewById(R.id.rbMapGoogle)
-        rbMapAmap = findViewById(R.id.rbMapAmap)
+        cbTheftPhoneAlarm = findViewById(R.id.cbTheftPhoneAlarm)
+        cbTurnSignalSound = findViewById(R.id.cbTurnSignalSound)
+        rbNavGoogle = findViewById(R.id.rbNavGoogle)
+        rbNavAmap = findViewById(R.id.rbNavAmap)
+        rbSmsGoogle = findViewById(R.id.rbSmsGoogle)
+        rbSmsAmap = findViewById(R.id.rbSmsAmap)
+        rbSosFullscreen = findViewById(R.id.rbSosFullscreen)
+        rbSosPopup = findViewById(R.id.rbSosPopup)
 
-        val saved = ContactPrefs.load(this)
-        etPairingPin.setText(saved.pairingPin)
-        etName.setText(saved.name)
-        etPhone.setText(saved.phone)
-        etCountdown.setText(saved.countdownSec.toString())
-        cbSms.isChecked = saved.autoSendSms
-        if (saved.preferredMapApp == "amap") {
-            rbMapAmap.isChecked = true
-        } else {
-            rbMapGoogle.isChecked = true
-        }
-        updateLaunchButtonLabel()
+        loadSettingsIntoForm()
+        switchTab("dashboard")
 
-        rbMapGoogle.setOnClickListener { updateLaunchButtonLabel() }
-        rbMapAmap.setOnClickListener { updateLaunchButtonLabel() }
+        btnTabDashboard.setOnClickListener { switchTab("dashboard") }
+        btnTabSettings.setOnClickListener { switchTab("settings") }
+        btnQuickOpenSettings.setOnClickListener { switchTab("settings") }
+
+        rbNavGoogle.setOnClickListener { updateLaunchButtonLabel() }
+        rbNavAmap.setOnClickListener { updateLaunchButtonLabel() }
 
         findViewById<Button>(R.id.btnSaveContact).setOnClickListener {
             val sec = etCountdown.text.toString().toIntOrNull() ?: 15
@@ -263,13 +392,24 @@ class MainActivity : AppCompatActivity() {
                     phone = etPhone.text.toString().trim(),
                     countdownSec = sec,
                     autoSendSms = cbSms.isChecked,
-                    preferredMapApp = if (rbMapAmap.isChecked) "amap" else "google",
+                    navMapApp = if (rbNavAmap.isChecked) "amap" else "google",
+                    smsMapApp = if (rbSmsAmap.isChecked) "amap" else "google",
+                    sosDisplayMode = if (rbSosPopup.isChecked) "popup" else "fullscreen",
+                    theftPhoneAlarm = cbTheftPhoneAlarm.isChecked,
+                    turnSignalSound = cbTurnSignalSound.isChecked,
                     pairingPin = cleanPin
                 )
             )
             updateLaunchButtonLabel()
+            updateSettingsSummary()
             sendBroadcast(Intent(BikeBroadcast.ACTION_RETRY_PIN).setPackage(packageName))
-            Toast.makeText(this, "已儲存配對碼（$cleanPin）與聯絡人設定", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已儲存應用設定（配對碼 $cleanPin）", Toast.LENGTH_SHORT).show()
+            switchTab("dashboard")
+        }
+
+        btnSilenceTheftAlarm.setOnClickListener {
+            sendBroadcast(Intent(BikeBroadcast.ACTION_SILENCE_THEFT_ALARM).setPackage(packageName))
+            Toast.makeText(this, "已靜音手機警報聲", Toast.LENGTH_SHORT).show()
         }
 
         btnDisarmTheft.setOnClickListener {
@@ -295,7 +435,8 @@ class MainActivity : AppCompatActivity() {
             }
             startBleService()
             startService(Intent(this, FloatingHudService::class.java))
-            val useAmap = rbMapAmap.isChecked
+            val savedCfg = ContactPrefs.load(this)
+            val useAmap = savedCfg.navMapApp == "amap"
             val targetPkg = if (useAmap) "com.autonavi.minimap" else "com.google.android.apps.maps"
             val mapsIntent = packageManager.getLaunchIntentForPackage(targetPkg)
             if (mapsIntent != null) {
@@ -314,8 +455,27 @@ class MainActivity : AppCompatActivity() {
         btnCancelSos.setOnClickListener {
             sendBroadcast(Intent(BikeBroadcast.ACTION_CANCEL_SOS).setPackage(packageName))
         }
+        btnSosFullCancel.setOnClickListener {
+            sendBroadcast(Intent(BikeBroadcast.ACTION_CANCEL_SOS).setPackage(packageName))
+        }
 
         requestRuntimePermissions()
+    }
+
+    private fun loadSettingsIntoForm() {
+        val saved = ContactPrefs.load(this)
+        etPairingPin.setText(saved.pairingPin)
+        etName.setText(saved.name)
+        etPhone.setText(saved.phone)
+        etCountdown.setText(saved.countdownSec.toString())
+        cbSms.isChecked = saved.autoSendSms
+        cbTheftPhoneAlarm.isChecked = saved.theftPhoneAlarm
+        cbTurnSignalSound.isChecked = saved.turnSignalSound
+        if (saved.navMapApp == "amap") rbNavAmap.isChecked = true else rbNavGoogle.isChecked = true
+        if (saved.smsMapApp == "amap") rbSmsAmap.isChecked = true else rbSmsGoogle.isChecked = true
+        if (saved.sosDisplayMode == "popup") rbSosPopup.isChecked = true else rbSosFullscreen.isChecked = true
+        updateLaunchButtonLabel()
+        updateSettingsSummary()
     }
 
     override fun onStart() {
@@ -332,6 +492,8 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(blinkRunnable)
+        sosPopupDialog?.dismiss()
+        sosPopupDialog = null
         unregisterReceiver(telemetryReceiver)
     }
 
@@ -352,11 +514,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateLaunchButtonLabel() {
-        btnStartOverlayMaps.text = if (rbMapAmap.isChecked) {
-            "啟動懸浮方向燈並開啟高德地圖"
+        btnStartOverlayMaps.text = if (rbNavAmap.isChecked) {
+            "啟動懸浮方向燈並跳轉高德地圖"
         } else {
-            "啟動懸浮方向燈並開啟 Google Maps"
+            "啟動懸浮方向燈並跳轉 Google Maps"
         }
+    }
+
+    private fun updateSettingsSummary() {
+        val cfg = ContactPrefs.load(this)
+        val navLabel = if (cfg.navMapApp == "amap") "高德地圖" else "Google Maps"
+        val smsLabel = if (cfg.smsMapApp == "amap") "高德連結" else "Google 連結"
+        val sosLabel = if (cfg.sosDisplayMode == "popup") "彈窗" else "全螢幕"
+        val alarmLabel = if (cfg.theftPhoneAlarm) "開" else "關"
+        val turnSoundLabel = if (cfg.turnSignalSound) "開" else "關"
+        tvSettingsSummary.text = "導航：$navLabel · 簡訊：$smsLabel · SOS：$sosLabel · 警報：$alarmLabel · 轉向音：$turnSoundLabel"
     }
 
     private fun startBleService() {

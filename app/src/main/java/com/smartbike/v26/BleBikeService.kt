@@ -23,19 +23,29 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
 class BleBikeService : Service() {
     companion object {
         private const val CHANNEL_ID = "esp32_bike_ble_channel"
+        private const val CHANNEL_THEFT_ALARM_ID = "esp32_bike_theft_alarm_v265"
         private const val NOTIF_ID = 2601
+        private const val NOTIF_THEFT_ALARM_ID = 2605
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -54,45 +64,112 @@ class BleBikeService : Service() {
     private var servicesDiscovered = false
     private var lastCmdWriteMs = 0L
     private var pendingSosAck = 0
+    private var theftSirenActive = false
+    private var theftAlarmTriggeredInEpisode = false
+    private var alarmPlayer: MediaPlayer? = null
+    private var fallbackToneGen: ToneGenerator? = null
+    private var turnToneGen: ToneGenerator? = null
+    private var turnBeepActive = false
+
+    private val fallbackAlarmToneRunnable = object : Runnable {
+        override fun run() {
+            if (!theftSirenActive) return
+            try {
+                fallbackToneGen?.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 450)
+            } catch (_: RuntimeException) {
+            }
+            handler.postDelayed(this, 680L)
+        }
+    }
+
+    private val turnBeepTicker = object : Runnable {
+        override fun run() {
+            val shouldBeep = telemetry.connected &&
+                pinVerified &&
+                (telemetry.turn == "L" || telemetry.turn == "R") &&
+                ContactPrefs.load(this@BleBikeService).turnSignalSound &&
+                !theftSirenActive &&
+                !telemetry.crashSos
+            if (!shouldBeep) {
+                turnBeepActive = false
+                return
+            }
+            try {
+                if (turnToneGen == null) {
+                    turnToneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
+                }
+                turnToneGen?.startTone(ToneGenerator.TONE_PROP_BEEP, 55)
+            } catch (_: RuntimeException) {
+            }
+            handler.postDelayed(this, 800L)
+        }
+    }
+
+    private fun startTurnSignalBeepIfNeeded() {
+        if (turnBeepActive) return
+        if (!ContactPrefs.load(this).turnSignalSound || theftSirenActive || telemetry.crashSos) return
+        turnBeepActive = true
+        handler.removeCallbacks(turnBeepTicker)
+        handler.post(turnBeepTicker)
+    }
+
+    private fun stopTurnSignalBeep() {
+        turnBeepActive = false
+        handler.removeCallbacks(turnBeepTicker)
+        try {
+            turnToneGen?.stopTone()
+        } catch (_: RuntimeException) {
+        }
+    }
 
     private val commandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                BikeBroadcast.ACTION_CANCEL_SOS -> {
-                    sosCallManager.cancel {
-                        pendingSosAck = 1
-                        if (pinVerified) writeCommand("CANCEL_SOS")
-                        broadcastState()
-                    }
+            handleControlAction(intent?.action)
+        }
+    }
+
+    private fun handleControlAction(action: String?) {
+        when (action) {
+            BikeBroadcast.ACTION_CANCEL_SOS -> {
+                sosCallManager.cancel {
+                    pendingSosAck = 1
+                    if (pinVerified) writeCommand("CANCEL_SOS")
+                    broadcastState()
                 }
-                BikeBroadcast.ACTION_DISARM_THEFT -> {
-                    if (pinVerified) {
-                        writeCommand("DISARM_THEFT")
-                        telemetry = telemetry.copy(alarmState = "OFF")
-                        broadcastState()
-                        // Safety retry in case a previous GATT write was still in flight
-                        handler.postDelayed({
-                            if (telemetry.connected && pinVerified) {
-                                writeCommand("DISARM_THEFT")
-                            }
-                        }, 320L)
-                    }
+            }
+            BikeBroadcast.ACTION_DISARM_THEFT -> {
+                stopTheftPhoneAlarm(cancelNotification = true)
+                theftAlarmTriggeredInEpisode = false
+                if (pinVerified) {
+                    writeCommand("DISARM_THEFT")
+                    telemetry = telemetry.copy(alarmState = "OFF")
+                    broadcastState()
+                    // Safety retry in case a previous GATT write was still in flight
+                    handler.postDelayed({
+                        if (telemetry.connected && pinVerified) {
+                            writeCommand("DISARM_THEFT")
+                        }
+                    }, 320L)
                 }
-                BikeBroadcast.ACTION_ARM_THEFT -> {
-                    if (pinVerified) {
-                        writeCommand("ARM_THEFT")
-                        telemetry = telemetry.copy(alarmState = "ARMED")
-                        broadcastState()
-                    }
+            }
+            BikeBroadcast.ACTION_ARM_THEFT -> {
+                if (pinVerified) {
+                    writeCommand("ARM_THEFT")
+                    telemetry = telemetry.copy(alarmState = "ARMED")
+                    broadcastState()
                 }
-                BikeBroadcast.ACTION_RETRY_PIN -> {
-                    if (telemetry.connected) {
-                        pinVerified = false
-                        telemetry = telemetry.copy(pinVerified = false, turn = "OFF", brakeLevel = 0, alarmState = "OFF")
-                        updateNotification("BLE 已連線 · 重新驗證配對碼中...")
-                        sendPairingPin()
-                        broadcastState()
-                    }
+            }
+            BikeBroadcast.ACTION_SILENCE_THEFT_ALARM -> {
+                stopTheftPhoneAlarm(cancelNotification = false)
+                broadcastState()
+            }
+            BikeBroadcast.ACTION_RETRY_PIN -> {
+                if (telemetry.connected) {
+                    pinVerified = false
+                    telemetry = telemetry.copy(pinVerified = false, turn = "OFF", brakeLevel = 0, alarmState = "OFF")
+                    updateNotification("BLE 已連線 · 重新驗證配對碼中...")
+                    sendPairingPin()
+                    broadcastState()
                 }
             }
         }
@@ -119,6 +196,7 @@ class BleBikeService : Service() {
             addAction(BikeBroadcast.ACTION_CANCEL_SOS)
             addAction(BikeBroadcast.ACTION_DISARM_THEFT)
             addAction(BikeBroadcast.ACTION_ARM_THEFT)
+            addAction(BikeBroadcast.ACTION_SILENCE_THEFT_ALARM)
             addAction(BikeBroadcast.ACTION_RETRY_PIN)
         }
         ContextCompat.registerReceiver(
@@ -135,6 +213,11 @@ class BleBikeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        if (action == BikeBroadcast.ACTION_DISARM_THEFT || action == BikeBroadcast.ACTION_SILENCE_THEFT_ALARM) {
+            handleControlAction(action)
+            return START_STICKY
+        }
         gnssTracker.start()
         if (!telemetry.connected && !isScanning) {
             startBleScan()
@@ -146,6 +229,13 @@ class BleBikeService : Service() {
 
     @SuppressLint("MissingPermission")
     override fun onDestroy() {
+        stopTurnSignalBeep()
+        try {
+            turnToneGen?.release()
+        } catch (_: RuntimeException) {
+        }
+        turnToneGen = null
+        stopTheftPhoneAlarm(cancelNotification = true)
         handler.removeCallbacksAndMessages(null)
         unregisterReceiver(commandReceiver)
         gnssTracker.stop()
@@ -171,7 +261,7 @@ class BleBikeService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("ESP32 智慧車燈 v2.6.4")
+            .setContentTitle("ESP32 智慧車燈 v2.6.5")
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(openIntent)
@@ -182,6 +272,142 @@ class BleBikeService : Service() {
     private fun updateNotification(text: String) {
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(NOTIF_ID, buildNotification(text))
+    }
+
+    private fun startTheftPhoneAlarm() {
+        if (theftSirenActive) return
+        val cfg = ContactPrefs.load(this)
+        if (!cfg.theftPhoneAlarm) return
+
+        theftSirenActive = true
+        postTheftAlarmNotification()
+
+        // 1. Play loud looping phone alarm sound on STREAM_ALARM
+        try {
+            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            if (alarmUri != null) {
+                alarmPlayer?.release()
+                alarmPlayer = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    setDataSource(this@BleBikeService, alarmUri)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+            } else {
+                startFallbackAlarmTone()
+            }
+        } catch (_: Exception) {
+            startFallbackAlarmTone()
+        }
+
+        // 2. Strong repeating vibration alert
+        try {
+            val pattern = longArrayOf(0, 450, 220, 450, 220, 650)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(VibratorManager::class.java)
+                vm?.defaultVibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION")
+                val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                vib?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun startFallbackAlarmTone() {
+        try {
+            fallbackToneGen?.release()
+            fallbackToneGen = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            handler.removeCallbacks(fallbackAlarmToneRunnable)
+            handler.post(fallbackAlarmToneRunnable)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopTheftPhoneAlarm(cancelNotification: Boolean) {
+        theftSirenActive = false
+        handler.removeCallbacks(fallbackAlarmToneRunnable)
+        try {
+            alarmPlayer?.stop()
+            alarmPlayer?.release()
+        } catch (_: Exception) {
+        }
+        alarmPlayer = null
+        try {
+            fallbackToneGen?.stopTone()
+            fallbackToneGen?.release()
+        } catch (_: Exception) {
+        }
+        fallbackToneGen = null
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator?.cancel()
+            } else {
+                @Suppress("DEPRECATION")
+                (getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)?.cancel()
+            }
+        } catch (_: Exception) {
+        }
+        if (cancelNotification) {
+            getSystemService(NotificationManager::class.java).cancel(NOTIF_THEFT_ALARM_ID)
+        }
+    }
+
+    private fun postTheftAlarmNotification() {
+        val manager = getSystemService(NotificationManager::class.java)
+        val alarmChannel = NotificationChannel(
+            CHANNEL_THEFT_ALARM_ID,
+            "單車防盜緊急警報",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "偵測到單車被移動觸發防盜警報時立即推播通知並響起警報聲"
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 400, 200, 400)
+            setSound(null, null) // Siren sound is managed continuously by MediaPlayer on USAGE_ALARM
+        }
+        manager.createNotificationChannel(alarmChannel)
+
+        val openIntent = PendingIntent.getActivity(
+            this,
+            2605,
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val disarmPending = PendingIntent.getService(
+            this,
+            2606,
+            Intent(this, BleBikeService::class.java).setAction(BikeBroadcast.ACTION_DISARM_THEFT),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val silencePending = PendingIntent.getService(
+            this,
+            2607,
+            Intent(this, BleBikeService::class.java).setAction(BikeBroadcast.ACTION_SILENCE_THEFT_ALARM),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val notif = NotificationCompat.Builder(this, CHANNEL_THEFT_ALARM_ID)
+            .setContentTitle("🚨 單車防盜警報觸發！")
+            .setContentText("偵測到車身被移動！車燈與手機警報聲響起中，點此開啟或直接解除防盜。")
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .addAction(android.R.drawable.ic_lock_idle_lock, "🔓 關閉防盜", disarmPending)
+            .addAction(android.R.drawable.ic_lock_silent_mode, "🔇 靜音警報", silencePending)
+            .build()
+        manager.notify(NOTIF_THEFT_ALARM_ID, notif)
     }
 
     @SuppressLint("MissingPermission")
@@ -246,6 +472,7 @@ class BleBikeService : Service() {
                 telemetry = BikeTelemetry(connected = false, pinVerified = false)
                 syncChar = null
                 cmdChar = null
+                handler.post { stopTurnSignalBeep() }
                 updateNotification("BLE 已斷線，等待車燈重連...")
                 broadcastState()
                 handler.postDelayed({ startBleScan() }, 2500L)
@@ -331,6 +558,24 @@ class BleBikeService : Service() {
             updateNotification("BLE 已連線 · 配對碼已驗證 · 多星系 GNSS 同步中")
         }
 
+        if (parsed.alarmState == "ALARM") {
+            if (!theftAlarmTriggeredInEpisode) {
+                theftAlarmTriggeredInEpisode = true
+                handler.post { startTheftPhoneAlarm() }
+            }
+        } else {
+            theftAlarmTriggeredInEpisode = false
+            if (parsed.alarmState == "OFF" && theftSirenActive) {
+                handler.post { stopTheftPhoneAlarm(cancelNotification = true) }
+            }
+        }
+
+        if ((parsed.turn == "L" || parsed.turn == "R") && parsed.alarmState == "OFF" && !parsed.crashSos) {
+            handler.post { startTurnSignalBeepIfNeeded() }
+        } else if (turnBeepActive) {
+            handler.post { stopTurnSignalBeep() }
+        }
+
         if (parsed.crashSos) {
             handler.post {
                 sosCallManager.startIfIdle(
@@ -409,6 +654,7 @@ class BleBikeService : Service() {
             putExtra(BikeBroadcast.EXTRA_CRASH_SOS, pinVerified && telemetry.crashSos)
             putExtra(BikeBroadcast.EXTRA_TILT_DEG, telemetry.tiltDeg)
             putExtra(BikeBroadcast.EXTRA_ALARM_STATE, if (pinVerified) telemetry.alarmState else "OFF")
+            putExtra(BikeBroadcast.EXTRA_THEFT_SIREN_ACTIVE, theftSirenActive)
             putExtra(BikeBroadcast.EXTRA_GPS_SPEED, gnssSnapshot.speedKmh)
             putExtra(BikeBroadcast.EXTRA_GNSS_SATS, gnssSnapshot.satsUsed)
             putExtra(BikeBroadcast.EXTRA_GNSS_ACC, gnssSnapshot.accuracyM)

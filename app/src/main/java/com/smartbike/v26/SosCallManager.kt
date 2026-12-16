@@ -74,9 +74,9 @@ class SosCallManager(private val context: Context) {
         val phone = cfg.phone.replace(Regex("[^\\d+]"), "")
         if (phone.isBlank()) return
 
-        // 1. Send Map Multi-Constellation GNSS SMS (Google Maps or Amap WGS-84 auto-conversion)
+        // 1. Send Map Multi-Constellation GNSS SMS using independent smsMapApp option
         if (cfg.autoSendSms && hasPermission(Manifest.permission.SEND_SMS)) {
-            val mapUrl = if (cfg.preferredMapApp == "amap") {
+            val mapUrl = if (cfg.smsMapApp == "amap") {
                 String.format(
                     Locale.US,
                     "https://uri.amap.com/marker?position=%.5f,%.5f&name=ESP32_SOS&coordinate=wgs84&callnative=1",
