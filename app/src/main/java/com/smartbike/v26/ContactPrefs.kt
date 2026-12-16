@@ -22,18 +22,18 @@ object ContactPrefs {
 
     fun sanitizePin(raw: String?): String {
         val cleaned = (raw ?: "").uppercase().replace(Regex("[^A-Z0-9]"), "").take(8)
-        return if (cleaned.length >= 4) cleaned else "1118"
+        return if (cleaned.length >= 4) cleaned else "1145"
     }
 
     fun load(context: Context): EmergencyContactConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return EmergencyContactConfig(
             name = prefs.getString(KEY_NAME, "緊急聯絡人（家人）") ?: "緊急聯絡人（家人）",
-            phone = prefs.getString(KEY_PHONE, "0920046104") ?: "0920046104",
+            phone = prefs.getString(KEY_PHONE, "0920114514") ?: "0920114514",
             countdownSec = prefs.getInt(KEY_COUNTDOWN, 10),
             autoSendSms = prefs.getBoolean(KEY_SMS, true),
             preferredMapApp = prefs.getString(KEY_MAP_APP, "google") ?: "google",
-            pairingPin = sanitizePin(prefs.getString(KEY_PAIRING_PIN, "1118"))
+            pairingPin = sanitizePin(prefs.getString(KEY_PAIRING_PIN, "1145"))
         )
     }
 
@@ -41,7 +41,7 @@ object ContactPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_NAME, config.name.ifBlank { "緊急聯絡人（家人）" })
-            .putString(KEY_PHONE, config.phone.replace(Regex("[^\\d+]"), "").ifBlank { "0920046104" })
+            .putString(KEY_PHONE, config.phone.replace(Regex("[^\\d+]"), "").ifBlank { "0920114514" })
             .putInt(KEY_COUNTDOWN, config.countdownSec.coerceIn(5, 30))
             .putBoolean(KEY_SMS, config.autoSendSms)
             .putString(KEY_MAP_APP, if (config.preferredMapApp == "amap") "amap" else "google")
