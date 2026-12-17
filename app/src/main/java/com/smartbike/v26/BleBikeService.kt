@@ -282,26 +282,44 @@ class BleBikeService : Service() {
         theftSirenActive = true
         postTheftAlarmNotification()
 
-        // 1. Play loud looping phone alarm sound on STREAM_ALARM
+        // 1. Play custom bundled MP3 alarm (res/raw/theft_alarm_custom.mp3) on STREAM_ALARM, falling back to system alarm
         try {
-            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            if (alarmUri != null) {
-                alarmPlayer?.release()
+            alarmPlayer?.release()
+            val customResId = resources.getIdentifier("theft_alarm_custom", "raw", packageName)
+            if (customResId != 0) {
                 alarmPlayer = MediaPlayer().apply {
                     setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                             .build()
                     )
-                    setDataSource(this@BleBikeService, alarmUri)
+                    resources.openRawResourceFd(customResId).use { afd ->
+                        setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    }
                     isLooping = true
                     prepare()
                     start()
                 }
             } else {
-                startFallbackAlarmTone()
+                val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                if (alarmUri != null) {
+                    alarmPlayer = MediaPlayer().apply {
+                        setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ALARM)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                        setDataSource(this@BleBikeService, alarmUri)
+                        isLooping = true
+                        prepare()
+                        start()
+                    }
+                } else {
+                    startFallbackAlarmTone()
+                }
             }
         } catch (_: Exception) {
             startFallbackAlarmTone()

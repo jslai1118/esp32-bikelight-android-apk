@@ -49,7 +49,7 @@ object ContactPrefs {
             smsMapApp = if (smsMap == "amap") "amap" else "google",
             sosDisplayMode = if (sosMode == "popup") "popup" else "fullscreen",
             theftPhoneAlarm = prefs.getBoolean(KEY_THEFT_PHONE_ALARM, true),
-            turnSignalSound = prefs.getBoolean(KEY_TURN_SIGNAL_SOUND, true),
+            turnSignalSound = prefs.getBoolean(KEY_TURN_SIGNAL_SOUND, false),
             pairingPin = sanitizePin(prefs.getString(KEY_PAIRING_PIN, "1145"))
         )
     }
