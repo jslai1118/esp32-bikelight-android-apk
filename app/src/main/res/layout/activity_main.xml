@@ -64,7 +64,7 @@
                 android:fontFamily="monospace"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
-                android:text="v2.6.5"
+                android:text="v2.6.6"
                 android:textColor="#38BDF8"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -733,6 +733,29 @@
                 android:text="○ 等待 ESP32_BikeLight_v26 連線"
                 android:textColor="#94A3B8"
                 android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/tvDrawerConnCheck"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:text="每 30 秒巡檢：待命中"
+                android:textColor="#38BDF8"
+                android:textSize="10sp" />
+
+            <Button
+                android:id="@+id/btnDrawerCheckConn"
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:layout_marginTop="6dp"
+                android:backgroundTint="#1E293B"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="🔄 立即檢查連線"
+                android:textColor="#93C5FD"
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -805,7 +828,7 @@
                 android:layout_marginTop="10dp"
                 android:fontFamily="monospace"
                 android:gravity="center"
-                android:text="ESP32 智慧車燈 App v2.6.5 (Build 265)"
+                android:text="ESP32 智慧車燈 App v2.6.6 (Build 266)"
                 android:textColor="#64748B"
                 android:textSize="10sp" />
         </LinearLayout>

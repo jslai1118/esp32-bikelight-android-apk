@@ -27,6 +27,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -39,6 +41,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var drawerScrim: View
     private lateinit var navDrawerPanel: LinearLayout
     private lateinit var tvDrawerBleStatus: TextView
+    private lateinit var tvDrawerConnCheck: TextView
+    private lateinit var btnDrawerCheckConn: Button
     private lateinit var navItemDashboard: Button
     private lateinit var navItemBlackBox: Button
     private lateinit var navItemSettings: Button
@@ -114,6 +118,9 @@ class MainActivity : AppCompatActivity() {
     private var lastSosRemain = 0
     private var lastSosDispatched = false
     private var lastTiltDeg = 0
+    private var lastConnHealth = "SCAN_RECONNECT"
+    private var lastConnCheckMs = 0L
+    private val checkTimeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -149,6 +156,8 @@ class MainActivity : AppCompatActivity() {
             lastSosRemain = intent.getIntExtra(BikeBroadcast.EXTRA_SOS_REMAINING, 0)
             lastSosDispatched = intent.getBooleanExtra(BikeBroadcast.EXTRA_SOS_DISPATCHED, false)
             lastTiltDeg = intent.getIntExtra(BikeBroadcast.EXTRA_TILT_DEG, 0)
+            lastConnHealth = intent.getStringExtra(BikeBroadcast.EXTRA_CONN_HEALTH) ?: "SCAN_RECONNECT"
+            lastConnCheckMs = intent.getLongExtra(BikeBroadcast.EXTRA_LAST_CONN_CHECK_MS, 0L)
             renderDashboard()
             if (activeTab == "blackbox") {
                 renderBlackBoxTab()
@@ -225,10 +234,18 @@ class MainActivity : AppCompatActivity() {
             !lastConnected -> "○ 等待 ESP32_BikeLight_v26 連線"
             !lastPinVerified -> "◐ BLE 已連線（配對碼不符）"
             lastAlarmState != "OFF" -> "● BLE 已連線 · 防盜警戒模式"
-            else -> "● BLE 已連線 · 配對碼已驗證"
+            else -> "● BLE 已連線 · 每 30 秒自動巡檢"
         }
         tvBleStatus.text = bleLabel
         tvDrawerBleStatus.text = bleLabel
+        val healthLabel = when (lastConnHealth) {
+            "OK" -> "連線正常"
+            "PIN_RETRY" -> "重送配對碼"
+            "STALE_RECONNECT" -> "逾時自動重連"
+            else -> "重新掃描車燈"
+        }
+        val checkStamp = if (lastConnCheckMs > 0L) checkTimeFmt.format(Date(lastConnCheckMs)) else "待命中"
+        tvDrawerConnCheck.text = "每 30 秒巡檢：$healthLabel ($checkStamp)"
         tvDashBlackBoxBadge.text = if (blackBoxRecorder.isRecording()) "● REC 黑匣子" else "○ REC 暫停"
         tvBleStatus.setTextColor(
             when {
@@ -397,6 +414,8 @@ class MainActivity : AppCompatActivity() {
         drawerScrim = findViewById(R.id.drawerScrim)
         navDrawerPanel = findViewById(R.id.navDrawerPanel)
         tvDrawerBleStatus = findViewById(R.id.tvDrawerBleStatus)
+        tvDrawerConnCheck = findViewById(R.id.tvDrawerConnCheck)
+        btnDrawerCheckConn = findViewById(R.id.btnDrawerCheckConn)
         navItemDashboard = findViewById(R.id.navItemDashboard)
         navItemBlackBox = findViewById(R.id.navItemBlackBox)
         navItemSettings = findViewById(R.id.navItemSettings)
@@ -442,7 +461,7 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             packageManager.getPackageInfo(packageName, 0)
         }
-        val vName = pkgInfo.versionName ?: "2.6.5"
+        val vName = pkgInfo.versionName ?: "2.6.6"
         val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             pkgInfo.longVersionCode
         } else {
@@ -480,6 +499,10 @@ class MainActivity : AppCompatActivity() {
         btnDrawerLaunchMaps.setOnClickListener {
             closeDrawer()
             btnStartOverlayMaps.performClick()
+        }
+        btnDrawerCheckConn.setOnClickListener {
+            sendBroadcast(Intent(BikeBroadcast.ACTION_CHECK_CONN).setPackage(packageName))
+            Toast.makeText(this, "已立即執行 BLE 連線巡檢", Toast.LENGTH_SHORT).show()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

@@ -1,9 +1,12 @@
-name: Build ESP32 BikeLight Android APK
+name: Build ESP32 BikeLight Android APK & Release v2.6.6
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -33,9 +36,51 @@ jobs:
       - name: Assemble Debug APK (Fixed Signature)
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload Installable APK Artifact
+      - name: Prepare Release Assets (.apk + .ino)
+        run: |
+          mkdir -p release-assets
+          cp app/build/outputs/apk/debug/app-debug.apk release-assets/ESP32-BikeLight-v2.6.6.apk
+          cp firmware/ESP32_BikeLight_v2.6.6_BLE.ino release-assets/ESP32_BikeLight_v2.6.6_BLE.ino
+          ls -lh release-assets
+
+      - name: Upload Installable APK & Firmware Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ESP32-BikeLight-v2.6.5-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ESP32-BikeLight-v2.6.6-APK
+          path: |
+            release-assets/ESP32-BikeLight-v2.6.6.apk
+            release-assets/ESP32_BikeLight_v2.6.6_BLE.ino
           if-no-files-found: error
+
+      - name: Publish GitHub Release v2.6.6 (.apk + .ino)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v2.6.6"
+          TITLE="ESP32 智慧車燈 v2.6.6（Android APK ＋ ESP32 .ino 韌體）"
+          NOTES=$(cat <<'EOF'
+          ## 🚲 ESP32 智慧腳踏車燈組 v2.6.6 正式發布
+
+          本次雲端建置已自動打包並附上以下檔案，點擊下方 Assets 即可直接下載：
+          - **Android 伴侶 App**：`ESP32-BikeLight-v2.6.6.apk`（固定簽章，可直接覆蓋更新免卸載）
+          - **ESP32 韌體原始碼**：`ESP32_BikeLight_v2.6.6_BLE.ino`（使用 Arduino IDE 燒錄至 ESP32）
+
+          ### ✨ v2.6.6 更新重點
+          - **每 30 秒自動檢查 BLE 連線狀態**：背景持續巡檢藍牙連線與遙測心跳，斷線或遙測逾時自動重新掃描重連，未通過配對碼自動重送，並支援於左側選單手動立即檢查。
+          - **固定式單車儀表 ＋ 左側滑出導覽選單**：儀表主頁固定不上下滑動，左上角 `☰` 一鍵滑出切換單車儀表／自行車黑匣子／應用設定。
+          - **自行車黑匣子**：1Hz 紀錄車速、方向燈、煞車、傾角與 GNSS 座標，急煞／摔車／防盜自動鎖檔並支援匯出 CSV。
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              release-assets/ESP32-BikeLight-v2.6.6.apk \
+              release-assets/ESP32_BikeLight_v2.6.6_BLE.ino \
+              --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" \
+              release-assets/ESP32-BikeLight-v2.6.6.apk \
+              release-assets/ESP32_BikeLight_v2.6.6_BLE.ino \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi

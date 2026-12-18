@@ -46,9 +46,11 @@ class BleBikeService : Service() {
         private const val CHANNEL_THEFT_ALARM_ID = "esp32_bike_theft_alarm_v265"
         private const val NOTIF_ID = 2601
         private const val NOTIF_THEFT_ALARM_ID = 2605
+        private const val CONNECTION_CHECK_INTERVAL_MS = 30_000L
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private var bluetoothManager: BluetoothManager? = null
     private var bluetoothAdapter: BluetoothAdapter? = null
     private var gatt: BluetoothGatt? = null
     private var syncChar: BluetoothGattCharacteristic? = null
@@ -64,6 +66,9 @@ class BleBikeService : Service() {
     private var pinVerified = false
     private var servicesDiscovered = false
     private var lastCmdWriteMs = 0L
+    private var lastTelemetryRxMs = 0L
+    private var lastConnCheckMs = 0L
+    private var connHealth = "SCAN_RECONNECT"
     private var pendingSosAck = 0
     private var theftSirenActive = false
     private var theftAlarmTriggeredInEpisode = false
@@ -186,6 +191,9 @@ class BleBikeService : Service() {
                 blackBoxRecorder.clearUnlocked()
                 broadcastState()
             }
+            BikeBroadcast.ACTION_CHECK_CONN -> {
+                checkConnectionHealth(manual = true)
+            }
         }
     }
 
@@ -197,6 +205,82 @@ class BleBikeService : Service() {
         }
     }
 
+    private val connectionWatchdogRunnable = object : Runnable {
+        override fun run() {
+            checkConnectionHealth(manual = false)
+            handler.postDelayed(this, CONNECTION_CHECK_INTERVAL_MS)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun checkConnectionHealth(manual: Boolean) {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        lastConnCheckMs = System.currentTimeMillis()
+        val activeGatt = gatt
+        val deviceState = if (activeGatt != null && hasBleConnectPermission()) {
+            try {
+                bluetoothManager?.getConnectionState(activeGatt.device, BluetoothProfile.GATT)
+                    ?: BluetoothProfile.STATE_DISCONNECTED
+            } catch (_: Exception) {
+                BluetoothProfile.STATE_DISCONNECTED
+            }
+        } else {
+            BluetoothProfile.STATE_DISCONNECTED
+        }
+
+        if (!telemetry.connected || activeGatt == null || deviceState != BluetoothProfile.STATE_CONNECTED) {
+            connHealth = "SCAN_RECONNECT"
+            pinVerified = false
+            servicesDiscovered = false
+            telemetry = BikeTelemetry(connected = false, pinVerified = false)
+            syncChar = null
+            cmdChar = null
+            try {
+                activeGatt?.disconnect()
+                activeGatt?.close()
+            } catch (_: Exception) {
+            }
+            gatt = null
+            stopBleScan()
+            startBleScan()
+            updateNotification(if (manual) "手動巡檢：重新搜尋 ESP32 車燈..." else "每 30 秒巡檢：未連線，自動重掃車燈...")
+            broadcastState()
+            return
+        }
+
+        val silentMs = if (lastTelemetryRxMs > 0L) nowElapsed - lastTelemetryRxMs else 0L
+        if (pinVerified && lastTelemetryRxMs > 0L && silentMs >= CONNECTION_CHECK_INTERVAL_MS) {
+            connHealth = "STALE_RECONNECT"
+            pinVerified = false
+            servicesDiscovered = false
+            telemetry = BikeTelemetry(connected = false, pinVerified = false)
+            syncChar = null
+            cmdChar = null
+            try {
+                activeGatt.disconnect()
+                activeGatt.close()
+            } catch (_: Exception) {
+            }
+            gatt = null
+            stopBleScan()
+            updateNotification("每 30 秒巡檢：遙測逾時，自動重連車燈...")
+            broadcastState()
+            handler.postDelayed({ startBleScan() }, 600L)
+            return
+        }
+
+        if (!pinVerified) {
+            connHealth = "PIN_RETRY"
+            sendPairingPin()
+            updateNotification("每 30 秒巡檢：重送配對碼驗證...")
+            broadcastState()
+            return
+        }
+
+        connHealth = "OK"
+        broadcastState()
+    }
+
     override fun onCreate() {
         super.onCreate()
         sosCallManager = SosCallManager(this)
@@ -205,6 +289,7 @@ class BleBikeService : Service() {
             gnssSnapshot = snap
         }
         val btMgr = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        bluetoothManager = btMgr
         bluetoothAdapter = btMgr.adapter
 
         val filter = IntentFilter().apply {
@@ -216,6 +301,7 @@ class BleBikeService : Service() {
             addAction(BikeBroadcast.ACTION_BB_TOGGLE_REC)
             addAction(BikeBroadcast.ACTION_BB_MARK_LOCK)
             addAction(BikeBroadcast.ACTION_BB_CLEAR_UNLOCKED)
+            addAction(BikeBroadcast.ACTION_CHECK_CONN)
         }
         ContextCompat.registerReceiver(
             this,
@@ -228,6 +314,7 @@ class BleBikeService : Service() {
         gnssTracker.start()
         startBleScan()
         handler.post(syncTicker)
+        handler.postDelayed(connectionWatchdogRunnable, CONNECTION_CHECK_INTERVAL_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -279,7 +366,7 @@ class BleBikeService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("ESP32 智慧車燈 v2.6.5")
+            .setContentTitle("ESP32 智慧車燈 v2.6.6")
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(openIntent)
@@ -486,9 +573,11 @@ class BleBikeService : Service() {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 pinVerified = false
                 servicesDiscovered = false
+                lastTelemetryRxMs = SystemClock.elapsedRealtime()
+                connHealth = "PIN_RETRY"
                 telemetry = BikeTelemetry(connected = true, pinVerified = false)
                 updateNotification("BLE 已連線 · 協商 MTU 並驗證配對碼...")
-                // v2.6.4: Request 128-byte ATT MTU so full telemetry (including ALM=ARMED) is never truncated at 20 bytes
+                // v2.6.4+: Request 128-byte ATT MTU so full telemetry (including ALM=ARMED) is never truncated at 20 bytes
                 val requested = g.requestMtu(128)
                 if (!requested) {
                     servicesDiscovered = true
@@ -505,6 +594,7 @@ class BleBikeService : Service() {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 pinVerified = false
                 servicesDiscovered = false
+                connHealth = "SCAN_RECONNECT"
                 telemetry = BikeTelemetry(connected = false, pinVerified = false)
                 syncChar = null
                 cmdChar = null
@@ -589,9 +679,11 @@ class BleBikeService : Service() {
         val parsed = BlePacketCodec.parseTelemetry(bytes.decodeToString())
         val wasVerified = pinVerified
         pinVerified = true
+        lastTelemetryRxMs = SystemClock.elapsedRealtime()
+        connHealth = "OK"
         telemetry = parsed.copy(connected = true, pinVerified = true)
         if (!wasVerified) {
-            updateNotification("BLE 已連線 · 配對碼已驗證 · 多星系 GNSS 同步中")
+            updateNotification("BLE 已連線 · 配對碼已驗證 · 每 30 秒連線巡檢中")
         }
 
         if (parsed.alarmState == "ALARM") {
@@ -701,6 +793,8 @@ class BleBikeService : Service() {
             putExtra(BikeBroadcast.EXTRA_LAT, gnssSnapshot.lat)
             putExtra(BikeBroadcast.EXTRA_LNG, gnssSnapshot.lng)
             putExtra(BikeBroadcast.EXTRA_BB_RECORDING, blackBoxRecorder.isRecording())
+            putExtra(BikeBroadcast.EXTRA_CONN_HEALTH, connHealth)
+            putExtra(BikeBroadcast.EXTRA_LAST_CONN_CHECK_MS, lastConnCheckMs)
         }
         sendBroadcast(intent)
     }
