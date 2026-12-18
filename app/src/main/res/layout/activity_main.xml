@@ -9,329 +9,355 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top App Header + In-App Navigation Tabs -->
+        <!-- Top App Toolbar with Left Drawer Toggle Button -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="#0F172A"
-            android:orientation="vertical"
-            android:paddingHorizontal="18dp"
-            android:paddingTop="14dp"
-            android:paddingBottom="10dp">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
+
+            <Button
+                android:id="@+id/btnOpenDrawer"
+                android:layout_width="42dp"
+                android:layout_height="40dp"
+                android:backgroundTint="#1E293B"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                android:text="☰"
+                android:textColor="#F8FAFC"
+                android:textSize="18sp"
+                android:textStyle="bold" />
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
                 <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/app_name"
-                    android:textColor="#F8FAFC"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvAppVersion"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="#1E293B"
-                    android:fontFamily="monospace"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="4dp"
-                    android:text="v2.6.5"
+                    android:text="@string/app_name"
+                    android:textColor="#F8FAFC"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvPageTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🚲 單車儀表"
                     android:textColor="#38BDF8"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/tvAppVersion"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnTabDashboard"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#2563EB"
-                    android:padding="0dp"
-                    android:text="🚲 儀表"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btnTabBlackBox"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginHorizontal="4dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#1E293B"
-                    android:padding="0dp"
-                    android:text="📼 黑匣子"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btnTabSettings"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#1E293B"
-                    android:padding="0dp"
-                    android:text="⚙️ 設定"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:background="#1E293B"
+                android:fontFamily="monospace"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="v2.6.5"
+                android:textColor="#38BDF8"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <ScrollView
+        <!-- Main Content Frame: Fixed Dashboard (No Scroll) + Scrollable BlackBox & Settings -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:fillViewport="true">
+            android:layout_weight="1">
 
+            <!-- ==================== PAGE 1: FIXED NON-SCROLLING DASHBOARD ==================== -->
             <LinearLayout
+                android:id="@+id/panelDashboard"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="14dp">
 
-                <!-- ==================== TAB 1: DASHBOARD ==================== -->
+                <!-- BLE Status + Quick BlackBox REC Badge -->
                 <LinearLayout
-                    android:id="@+id/panelDashboard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
                     <TextView
                         android:id="@+id/tvBleStatus"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:text="○ 等待 ESP32_BikeLight_v26 連線"
                         android:textColor="#94A3B8"
-                        android:textSize="13sp" />
+                        android:textSize="12sp" />
 
-                    <!-- Active Theft Phone Alarm Banner -->
-                    <LinearLayout
-                        android:id="@+id/layoutTheftAlertBanner"
+                    <TextView
+                        android:id="@+id/tvDashBlackBoxBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="#4C0519"
+                        android:fontFamily="monospace"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:text="● REC 黑匣子"
+                        android:textColor="#FDA4AF"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Active Theft Phone Alarm Banner (Conditional) -->
+                <LinearLayout
+                    android:id="@+id/layoutTheftAlertBanner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="#881337"
+                    android:orientation="vertical"
+                    android:padding="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvTheftAlertMsg"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:background="#881337"
-                        android:orientation="vertical"
-                        android:padding="12dp"
-                        android:visibility="gone">
-
-                        <TextView
-                            android:id="@+id/tvTheftAlertMsg"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="🚨 防盜警報觸發！手機通知與警報聲響起中"
-                            android:textColor="#FFF1F2"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <Button
-                            android:id="@+id/btnSilenceTheftAlarm"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:backgroundTint="#FFFFFF"
-                            android:text="🔇 先靜音手機警報聲"
-                            android:textColor="#9F1239"
-                            android:textStyle="bold" />
-                    </LinearLayout>
+                        android:text="🚨 防盜警報觸發！手機通知與警報聲響起中"
+                        android:textColor="#FFF1F2"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
                     <Button
-                        android:id="@+id/btnCancelSos"
+                        android:id="@+id/btnSilenceTheftAlarm"
                         android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="6dp"
+                        android:backgroundTint="#FFFFFF"
+                        android:text="🔇 先靜音手機警報聲"
+                        android:textColor="#9F1239"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnCancelSos"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="8dp"
+                    android:backgroundTint="#E11D48"
+                    android:text="取消摔車 SOS"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <!-- Turn Signals Row (Fixed Height) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvDashLeft"
+                        android:layout_width="0dp"
+                        android:layout_height="76dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="#1E293B"
+                        android:gravity="center"
+                        android:text="◀ 左方向燈"
+                        android:textColor="#64748B"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvDashRight"
+                        android:layout_width="0dp"
+                        android:layout_height="76dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="#1E293B"
+                        android:gravity="center"
+                        android:text="右方向燈 ▶"
+                        android:textColor="#64748B"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Center Speedometer Hero Card (Flex-grows to fill remaining screen height without scroll) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="10dp"
+                    android:layout_weight="1"
+                    android:background="#111827"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="12dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:backgroundTint="#E11D48"
-                        android:text="取消摔車 SOS"
+                        android:text="多星系 GNSS 融合時速 (km/h)"
+                        android:textColor="#94A3B8"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvDashSpeed"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="0.0"
                         android:textColor="#FFFFFF"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
+                        android:textSize="52sp"
+                        android:textStyle="bold" />
 
-                    <!-- Always-visible Anti-Theft Dual Controls -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
+                    <TextView
+                        android:id="@+id/tvDashGnss"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:text="多星系 GNSS 搜尋中（GPS/GLO/GAL/BDS/QZSS）"
+                        android:textColor="#38BDF8"
+                        android:textSize="11sp" />
 
-                        <Button
-                            android:id="@+id/btnArmTheft"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            android:backgroundTint="#334155"
-                            android:text="🔒 開啟防盜"
-                            android:textColor="#FDE68A"
-                            android:textStyle="bold" />
-
-                        <Button
-                            android:id="@+id/btnDisarmTheft"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1"
-                            android:backgroundTint="#0F766E"
-                            android:text="🔓 關閉防盜"
-                            android:textColor="#FFFFFF"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <!-- Turn Signals Row -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
+                    <TextView
+                        android:id="@+id/tvDashBrake"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="6dp"
+                        android:gravity="center"
+                        android:text="正常騎乘 · 多星系 GNSS 與時間同步中"
+                        android:textColor="#94A3B8"
+                        android:textSize="12sp" />
+                </LinearLayout>
 
-                        <TextView
-                            android:id="@+id/tvDashLeft"
-                            android:layout_width="0dp"
-                            android:layout_height="96dp"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            android:background="#1E293B"
-                            android:gravity="center"
-                            android:text="◀ 左方向燈"
-                            android:textColor="#64748B"
-                            android:textSize="20sp"
-                            android:textStyle="bold" />
+                <!-- Always-visible Anti-Theft Dual Controls -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
 
-                        <TextView
-                            android:id="@+id/tvDashRight"
-                            android:layout_width="0dp"
-                            android:layout_height="96dp"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1"
-                            android:background="#1E293B"
-                            android:gravity="center"
-                            android:text="右方向燈 ▶"
-                            android:textColor="#64748B"
-                            android:textSize="20sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
+                    <Button
+                        android:id="@+id/btnArmTheft"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#334155"
+                        android:text="🔒 開啟防盜"
+                        android:textColor="#FDE68A"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
-                    <!-- Speedometer Card -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:background="#111827"
-                        android:gravity="center_horizontal"
-                        android:orientation="vertical"
-                        android:padding="20dp">
+                    <Button
+                        android:id="@+id/btnDisarmTheft"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#0F766E"
+                        android:text="🔓 關閉防盜"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="多星系 GNSS 融合時速 (km/h)"
-                            android:textColor="#94A3B8"
-                            android:textSize="12sp" />
+                <!-- Launch / Stop Floating HUD Row (Compact Single Row) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
 
-                        <TextView
-                            android:id="@+id/tvDashSpeed"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="monospace"
-                            android:text="0.0"
-                            android:textColor="#FFFFFF"
-                            android:textSize="54sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvDashGnss"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:fontFamily="monospace"
-                            android:text="多星系 GNSS 搜尋中（GPS/GLO/GAL/BDS/QZSS）"
-                            android:textColor="#38BDF8"
-                            android:textSize="11sp" />
-
-                        <TextView
-                            android:id="@+id/tvDashBrake"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="正常騎乘 · 多星系 GNSS 與時間同步中"
-                            android:textColor="#94A3B8"
-                            android:textSize="13sp" />
-                    </LinearLayout>
-
-                    <!-- Launch Floating HUD Over Configured Navigation App -->
                     <Button
                         android:id="@+id/btnStartOverlayMaps"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="2"
                         android:backgroundTint="#2563EB"
-                        android:paddingVertical="14dp"
-                        android:text="啟動懸浮方向燈並跳轉 Google Maps"
+                        android:text="啟動懸浮＋Google Maps"
                         android:textColor="#FFFFFF"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <Button
                         android:id="@+id/btnStopOverlay"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
                         android:backgroundTint="#1E293B"
-                        android:text="關閉懸浮儀表"
-                        android:textColor="#CBD5E1" />
-
-                    <!-- Compact Settings Summary Strip -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:background="#111827"
-                        android:orientation="vertical"
-                        android:padding="12dp">
-
-                        <TextView
-                            android:id="@+id/tvSettingsSummary"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="導航跳轉：Google Maps · 簡訊地圖：Google 連結 · SOS：全螢幕"
-                            android:textColor="#CBD5E1"
-                            android:textSize="12sp" />
-
-                        <Button
-                            android:id="@+id/btnQuickOpenSettings"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:backgroundTint="#1E293B"
-                            android:text="⚙️ 修改聯絡人、SOS 模式與導航／簡訊設定"
-                            android:textColor="#93C5FD"
-                            android:textSize="12sp" />
-                    </LinearLayout>
+                        android:text="關閉懸浮"
+                        android:textColor="#CBD5E1"
+                        android:textSize="12sp" />
                 </LinearLayout>
 
-                <!-- ==================== TAB 2: BICYCLE BLACK BOX ==================== -->
+                <!-- Compact Single-Line Settings Summary Strip -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="#111827"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp">
+
+                    <TextView
+                        android:id="@+id/tvSettingsSummary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="導航：Google · 簡訊：Google · SOS：全螢幕"
+                        android:textColor="#CBD5E1"
+                        android:textSize="11sp" />
+
+                    <Button
+                        android:id="@+id/btnQuickOpenSettings"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="8dp"
+                        android:backgroundTint="#1E293B"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="設定 ›"
+                        android:textColor="#93C5FD"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ==================== PAGE 2: BICYCLE BLACK BOX (SCROLLABLE) ==================== -->
+            <ScrollView
+                android:id="@+id/scrollBlackBox"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:visibility="gone">
+
                 <LinearLayout
                     android:id="@+id/panelBlackBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:visibility="gone">
+                    android:padding="16dp">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -427,14 +453,22 @@
                         android:textColor="#E2E8F0"
                         android:textSize="11sp" />
                 </LinearLayout>
+            </ScrollView>
 
-                <!-- ==================== TAB 3: IN-APP SETTINGS ==================== -->
+            <!-- ==================== PAGE 3: IN-APP SETTINGS (SCROLLABLE) ==================== -->
+            <ScrollView
+                android:id="@+id/scrollSettings"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:visibility="gone">
+
                 <LinearLayout
                     android:id="@+id/panelSettings"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:visibility="gone">
+                    android:padding="16dp">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -629,19 +663,152 @@
                         android:textColor="#FFFFFF"
                         android:textStyle="bold" />
                 </LinearLayout>
+            </ScrollView>
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- ==================== LEFT SLIDE-OUT NAVIGATION DRAWER ==================== -->
+    <View
+        android:id="@+id/drawerScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#A6020617"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/navDrawerPanel"
+        android:layout_width="268dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:background="#0F172A"
+        android:clickable="true"
+        android:elevation="12dp"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#0B1120"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/tvFooterVersion"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:fontFamily="monospace"
-                    android:gravity="center"
-                    android:text="ESP32 智慧車燈 App v2.6.5 (Build 265) · 固定簽章直接覆蓋更新"
-                    android:textColor="#64748B"
-                    android:textSize="11sp" />
+                    android:layout_weight="1"
+                    android:text="@string/app_name"
+                    android:textColor="#F8FAFC"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnCloseDrawer"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:backgroundTint="#1E293B"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:padding="0dp"
+                    android:text="✕"
+                    android:textColor="#CBD5E1"
+                    android:textSize="14sp" />
             </LinearLayout>
-        </ScrollView>
+
+            <TextView
+                android:id="@+id/tvDrawerBleStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:text="○ 等待 ESP32_BikeLight_v26 連線"
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <Button
+                android:id="@+id/navItemDashboard"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:backgroundTint="#2563EB"
+                android:gravity="start|center_vertical"
+                android:paddingHorizontal="14dp"
+                android:text="🚲 單車儀表（固定頁）"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/navItemBlackBox"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#1E293B"
+                android:gravity="start|center_vertical"
+                android:paddingHorizontal="14dp"
+                android:text="📼 自行車黑匣子"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/navItemSettings"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#1E293B"
+                android:gravity="start|center_vertical"
+                android:paddingHorizontal="14dp"
+                android:text="⚙️ 應用設定"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#0B1120"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <Button
+                android:id="@+id/btnDrawerLaunchMaps"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:backgroundTint="#1E293B"
+                android:text="🗺️ 啟動懸浮導航視窗"
+                android:textColor="#38BDF8"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvFooterVersion"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="ESP32 智慧車燈 App v2.6.5 (Build 265)"
+                android:textColor="#64748B"
+                android:textSize="10sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- ==================== IN-APP FULL-SCREEN SOS TAKEOVER ==================== -->

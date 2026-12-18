@@ -19,8 +19,10 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RadioButton
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -30,13 +32,21 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvAppVersion: TextView
+    private lateinit var tvPageTitle: TextView
     private lateinit var tvFooterVersion: TextView
-    private lateinit var btnTabDashboard: Button
-    private lateinit var btnTabBlackBox: Button
-    private lateinit var btnTabSettings: Button
+    private lateinit var btnOpenDrawer: Button
+    private lateinit var btnCloseDrawer: Button
+    private lateinit var drawerScrim: View
+    private lateinit var navDrawerPanel: LinearLayout
+    private lateinit var tvDrawerBleStatus: TextView
+    private lateinit var navItemDashboard: Button
+    private lateinit var navItemBlackBox: Button
+    private lateinit var navItemSettings: Button
+    private lateinit var btnDrawerLaunchMaps: Button
     private lateinit var panelDashboard: LinearLayout
-    private lateinit var panelBlackBox: LinearLayout
-    private lateinit var panelSettings: LinearLayout
+    private lateinit var scrollBlackBox: ScrollView
+    private lateinit var scrollSettings: ScrollView
+    private lateinit var tvDashBlackBoxBadge: TextView
 
     // Black Box Views
     private lateinit var blackBoxRecorder: BlackBoxRecorder
@@ -89,6 +99,7 @@ class MainActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var activeTab = "dashboard"
+    private var drawerOpen = false
     private var blinkPhase = true
     private var lastConnected = false
     private var lastPinVerified = false
@@ -145,26 +156,56 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openDrawer() {
+        if (drawerOpen) return
+        drawerOpen = true
+        val drawerWidth = if (navDrawerPanel.width > 0) navDrawerPanel.width.toFloat() else 268f * resources.displayMetrics.density
+        drawerScrim.visibility = View.VISIBLE
+        drawerScrim.alpha = 0f
+        drawerScrim.animate().alpha(1f).setDuration(200L).start()
+        navDrawerPanel.visibility = View.VISIBLE
+        navDrawerPanel.translationX = -drawerWidth
+        navDrawerPanel.animate().translationX(0f).setDuration(220L).start()
+    }
+
+    private fun closeDrawer() {
+        if (!drawerOpen) return
+        drawerOpen = false
+        val drawerWidth = if (navDrawerPanel.width > 0) navDrawerPanel.width.toFloat() else 268f * resources.displayMetrics.density
+        drawerScrim.animate().alpha(0f).setDuration(180L).withEndAction {
+            drawerScrim.visibility = View.GONE
+        }.start()
+        navDrawerPanel.animate().translationX(-drawerWidth).setDuration(200L).withEndAction {
+            navDrawerPanel.visibility = View.GONE
+        }.start()
+    }
+
     private fun switchTab(tab: String) {
         activeTab = tab
         val isDash = tab == "dashboard"
         val isBlackBox = tab == "blackbox"
         val isSettings = tab == "settings"
         panelDashboard.visibility = if (isDash) View.VISIBLE else View.GONE
-        panelBlackBox.visibility = if (isBlackBox) View.VISIBLE else View.GONE
-        panelSettings.visibility = if (isSettings) View.VISIBLE else View.GONE
-        btnTabDashboard.backgroundTintList = android.content.res.ColorStateList.valueOf(
+        scrollBlackBox.visibility = if (isBlackBox) View.VISIBLE else View.GONE
+        scrollSettings.visibility = if (isSettings) View.VISIBLE else View.GONE
+        tvPageTitle.text = when (tab) {
+            "blackbox" -> "📼 自行車黑匣子"
+            "settings" -> "⚙️ 應用設定"
+            else -> "🚲 單車儀表"
+        }
+        navItemDashboard.backgroundTintList = android.content.res.ColorStateList.valueOf(
             Color.parseColor(if (isDash) "#2563EB" else "#1E293B")
         )
-        btnTabBlackBox.backgroundTintList = android.content.res.ColorStateList.valueOf(
+        navItemBlackBox.backgroundTintList = android.content.res.ColorStateList.valueOf(
             Color.parseColor(if (isBlackBox) "#2563EB" else "#1E293B")
         )
-        btnTabSettings.backgroundTintList = android.content.res.ColorStateList.valueOf(
+        navItemSettings.backgroundTintList = android.content.res.ColorStateList.valueOf(
             Color.parseColor(if (isSettings) "#2563EB" else "#1E293B")
         )
         if (isBlackBox) {
             renderBlackBoxTab()
         }
+        closeDrawer()
     }
 
     private fun renderBlackBoxTab() {
@@ -180,12 +221,15 @@ class MainActivity : AppCompatActivity() {
     private fun renderDashboard() {
         val verified = lastConnected && lastPinVerified
 
-        tvBleStatus.text = when {
+        val bleLabel = when {
             !lastConnected -> "○ 等待 ESP32_BikeLight_v26 連線"
-            !lastPinVerified -> "◐ BLE 已連線（配對碼不符，不傳資料）"
-            lastAlarmState != "OFF" -> "● BLE 已連線 · 防盜警戒模式（不斷線）"
+            !lastPinVerified -> "◐ BLE 已連線（配對碼不符）"
+            lastAlarmState != "OFF" -> "● BLE 已連線 · 防盜警戒模式"
             else -> "● BLE 已連線 · 配對碼已驗證"
         }
+        tvBleStatus.text = bleLabel
+        tvDrawerBleStatus.text = bleLabel
+        tvDashBlackBoxBadge.text = if (blackBoxRecorder.isRecording()) "● REC 黑匣子" else "○ REC 暫停"
         tvBleStatus.setTextColor(
             when {
                 !lastConnected -> Color.parseColor("#94A3B8")
@@ -346,13 +390,21 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         tvAppVersion = findViewById(R.id.tvAppVersion)
+        tvPageTitle = findViewById(R.id.tvPageTitle)
         tvFooterVersion = findViewById(R.id.tvFooterVersion)
-        btnTabDashboard = findViewById(R.id.btnTabDashboard)
-        btnTabBlackBox = findViewById(R.id.btnTabBlackBox)
-        btnTabSettings = findViewById(R.id.btnTabSettings)
+        btnOpenDrawer = findViewById(R.id.btnOpenDrawer)
+        btnCloseDrawer = findViewById(R.id.btnCloseDrawer)
+        drawerScrim = findViewById(R.id.drawerScrim)
+        navDrawerPanel = findViewById(R.id.navDrawerPanel)
+        tvDrawerBleStatus = findViewById(R.id.tvDrawerBleStatus)
+        navItemDashboard = findViewById(R.id.navItemDashboard)
+        navItemBlackBox = findViewById(R.id.navItemBlackBox)
+        navItemSettings = findViewById(R.id.navItemSettings)
+        btnDrawerLaunchMaps = findViewById(R.id.btnDrawerLaunchMaps)
         panelDashboard = findViewById(R.id.panelDashboard)
-        panelBlackBox = findViewById(R.id.panelBlackBox)
-        panelSettings = findViewById(R.id.panelSettings)
+        scrollBlackBox = findViewById(R.id.scrollBlackBox)
+        scrollSettings = findViewById(R.id.scrollSettings)
+        tvDashBlackBoxBadge = findViewById(R.id.tvDashBlackBoxBadge)
 
         blackBoxRecorder = BlackBoxRecorder(this)
         tvBlackBoxStats = findViewById(R.id.tvBlackBoxStats)
@@ -417,10 +469,28 @@ class MainActivity : AppCompatActivity() {
         loadSettingsIntoForm()
         switchTab("dashboard")
 
-        btnTabDashboard.setOnClickListener { switchTab("dashboard") }
-        btnTabBlackBox.setOnClickListener { switchTab("blackbox") }
-        btnTabSettings.setOnClickListener { switchTab("settings") }
+        btnOpenDrawer.setOnClickListener { openDrawer() }
+        btnCloseDrawer.setOnClickListener { closeDrawer() }
+        drawerScrim.setOnClickListener { closeDrawer() }
+        navItemDashboard.setOnClickListener { switchTab("dashboard") }
+        navItemBlackBox.setOnClickListener { switchTab("blackbox") }
+        navItemSettings.setOnClickListener { switchTab("settings") }
+        tvDashBlackBoxBadge.setOnClickListener { switchTab("blackbox") }
         btnQuickOpenSettings.setOnClickListener { switchTab("settings") }
+        btnDrawerLaunchMaps.setOnClickListener {
+            closeDrawer()
+            btnStartOverlayMaps.performClick()
+        }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (drawerOpen) {
+                    closeDrawer()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
 
         btnBlackBoxToggleRec.setOnClickListener {
             sendBroadcast(Intent(BikeBroadcast.ACTION_BB_TOGGLE_REC).setPackage(packageName))
@@ -582,9 +652,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateLaunchButtonLabel() {
         btnStartOverlayMaps.text = if (rbNavAmap.isChecked) {
-            "啟動懸浮方向燈並跳轉高德地圖"
+            "啟動懸浮＋高德地圖"
         } else {
-            "啟動懸浮方向燈並跳轉 Google Maps"
+            "啟動懸浮＋Google Maps"
         }
     }
 
