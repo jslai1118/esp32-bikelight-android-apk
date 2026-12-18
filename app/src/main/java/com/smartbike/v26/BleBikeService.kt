@@ -56,6 +56,7 @@ class BleBikeService : Service() {
 
     private lateinit var gnssTracker: GnssFusionTracker
     private lateinit var sosCallManager: SosCallManager
+    private lateinit var blackBoxRecorder: BlackBoxRecorder
 
     private var telemetry = BikeTelemetry()
     private var gnssSnapshot = GnssFusionSnapshot()
@@ -172,6 +173,19 @@ class BleBikeService : Service() {
                     broadcastState()
                 }
             }
+            BikeBroadcast.ACTION_BB_TOGGLE_REC -> {
+                val next = !blackBoxRecorder.isRecording()
+                blackBoxRecorder.setRecording(next)
+                broadcastState()
+            }
+            BikeBroadcast.ACTION_BB_MARK_LOCK -> {
+                blackBoxRecorder.markManualLock(telemetry, gnssSnapshot)
+                broadcastState()
+            }
+            BikeBroadcast.ACTION_BB_CLEAR_UNLOCKED -> {
+                blackBoxRecorder.clearUnlocked()
+                broadcastState()
+            }
         }
     }
 
@@ -186,6 +200,7 @@ class BleBikeService : Service() {
     override fun onCreate() {
         super.onCreate()
         sosCallManager = SosCallManager(this)
+        blackBoxRecorder = BlackBoxRecorder(this)
         gnssTracker = GnssFusionTracker(this) { snap ->
             gnssSnapshot = snap
         }
@@ -198,6 +213,9 @@ class BleBikeService : Service() {
             addAction(BikeBroadcast.ACTION_ARM_THEFT)
             addAction(BikeBroadcast.ACTION_SILENCE_THEFT_ALARM)
             addAction(BikeBroadcast.ACTION_RETRY_PIN)
+            addAction(BikeBroadcast.ACTION_BB_TOGGLE_REC)
+            addAction(BikeBroadcast.ACTION_BB_MARK_LOCK)
+            addAction(BikeBroadcast.ACTION_BB_CLEAR_UNLOCKED)
         }
         ContextCompat.registerReceiver(
             this,
@@ -609,6 +627,7 @@ class BleBikeService : Service() {
                 }
             }
         }
+        blackBoxRecorder.recordSample(telemetry, gnssSnapshot)
         broadcastState()
     }
 
@@ -681,6 +700,7 @@ class BleBikeService : Service() {
             putExtra(BikeBroadcast.EXTRA_SOS_DISPATCHED, sosCallManager.isDispatched)
             putExtra(BikeBroadcast.EXTRA_LAT, gnssSnapshot.lat)
             putExtra(BikeBroadcast.EXTRA_LNG, gnssSnapshot.lng)
+            putExtra(BikeBroadcast.EXTRA_BB_RECORDING, blackBoxRecorder.isRecording())
         }
         sendBroadcast(intent)
     }

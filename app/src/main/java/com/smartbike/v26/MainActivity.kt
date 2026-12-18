@@ -32,9 +32,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAppVersion: TextView
     private lateinit var tvFooterVersion: TextView
     private lateinit var btnTabDashboard: Button
+    private lateinit var btnTabBlackBox: Button
     private lateinit var btnTabSettings: Button
     private lateinit var panelDashboard: LinearLayout
+    private lateinit var panelBlackBox: LinearLayout
     private lateinit var panelSettings: LinearLayout
+
+    // Black Box Views
+    private lateinit var blackBoxRecorder: BlackBoxRecorder
+    private lateinit var tvBlackBoxStats: TextView
+    private lateinit var tvBlackBoxLog: TextView
+    private lateinit var btnBlackBoxToggleRec: Button
+    private lateinit var btnBlackBoxMarkLock: Button
+    private lateinit var btnBlackBoxExport: Button
+    private lateinit var btnBlackBoxClear: Button
 
     // Dashboard Views
     private lateinit var tvBleStatus: TextView
@@ -128,19 +139,41 @@ class MainActivity : AppCompatActivity() {
             lastSosDispatched = intent.getBooleanExtra(BikeBroadcast.EXTRA_SOS_DISPATCHED, false)
             lastTiltDeg = intent.getIntExtra(BikeBroadcast.EXTRA_TILT_DEG, 0)
             renderDashboard()
+            if (activeTab == "blackbox") {
+                renderBlackBoxTab()
+            }
         }
     }
 
     private fun switchTab(tab: String) {
         activeTab = tab
+        val isDash = tab == "dashboard"
+        val isBlackBox = tab == "blackbox"
         val isSettings = tab == "settings"
-        panelDashboard.visibility = if (isSettings) View.GONE else View.VISIBLE
+        panelDashboard.visibility = if (isDash) View.VISIBLE else View.GONE
+        panelBlackBox.visibility = if (isBlackBox) View.VISIBLE else View.GONE
         panelSettings.visibility = if (isSettings) View.VISIBLE else View.GONE
         btnTabDashboard.backgroundTintList = android.content.res.ColorStateList.valueOf(
-            Color.parseColor(if (!isSettings) "#2563EB" else "#1E293B")
+            Color.parseColor(if (isDash) "#2563EB" else "#1E293B")
+        )
+        btnTabBlackBox.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            Color.parseColor(if (isBlackBox) "#2563EB" else "#1E293B")
         )
         btnTabSettings.backgroundTintList = android.content.res.ColorStateList.valueOf(
             Color.parseColor(if (isSettings) "#2563EB" else "#1E293B")
+        )
+        if (isBlackBox) {
+            renderBlackBoxTab()
+        }
+    }
+
+    private fun renderBlackBoxTab() {
+        val rec = blackBoxRecorder.isRecording()
+        tvBlackBoxStats.text = blackBoxRecorder.getStatsSummary()
+        tvBlackBoxLog.text = blackBoxRecorder.getRecentFormatted(30)
+        btnBlackBoxToggleRec.text = if (rec) "⏸ 暫停黑匣子錄製" else "● 開始黑匣子錄製"
+        btnBlackBoxToggleRec.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            Color.parseColor(if (rec) "#334155" else "#E11D48")
         )
     }
 
@@ -315,9 +348,19 @@ class MainActivity : AppCompatActivity() {
         tvAppVersion = findViewById(R.id.tvAppVersion)
         tvFooterVersion = findViewById(R.id.tvFooterVersion)
         btnTabDashboard = findViewById(R.id.btnTabDashboard)
+        btnTabBlackBox = findViewById(R.id.btnTabBlackBox)
         btnTabSettings = findViewById(R.id.btnTabSettings)
         panelDashboard = findViewById(R.id.panelDashboard)
+        panelBlackBox = findViewById(R.id.panelBlackBox)
         panelSettings = findViewById(R.id.panelSettings)
+
+        blackBoxRecorder = BlackBoxRecorder(this)
+        tvBlackBoxStats = findViewById(R.id.tvBlackBoxStats)
+        tvBlackBoxLog = findViewById(R.id.tvBlackBoxLog)
+        btnBlackBoxToggleRec = findViewById(R.id.btnBlackBoxToggleRec)
+        btnBlackBoxMarkLock = findViewById(R.id.btnBlackBoxMarkLock)
+        btnBlackBoxExport = findViewById(R.id.btnBlackBoxExport)
+        btnBlackBoxClear = findViewById(R.id.btnBlackBoxClear)
 
         tvBleStatus = findViewById(R.id.tvBleStatus)
         layoutTheftAlertBanner = findViewById(R.id.layoutTheftAlertBanner)
@@ -375,8 +418,32 @@ class MainActivity : AppCompatActivity() {
         switchTab("dashboard")
 
         btnTabDashboard.setOnClickListener { switchTab("dashboard") }
+        btnTabBlackBox.setOnClickListener { switchTab("blackbox") }
         btnTabSettings.setOnClickListener { switchTab("settings") }
         btnQuickOpenSettings.setOnClickListener { switchTab("settings") }
+
+        btnBlackBoxToggleRec.setOnClickListener {
+            sendBroadcast(Intent(BikeBroadcast.ACTION_BB_TOGGLE_REC).setPackage(packageName))
+            val next = !blackBoxRecorder.isRecording()
+            blackBoxRecorder.setRecording(next)
+            renderBlackBoxTab()
+            Toast.makeText(this, if (next) "黑匣子已開始錄製" else "黑匣子已暫停", Toast.LENGTH_SHORT).show()
+        }
+        btnBlackBoxMarkLock.setOnClickListener {
+            sendBroadcast(Intent(BikeBroadcast.ACTION_BB_MARK_LOCK).setPackage(packageName))
+            handler.postDelayed({ renderBlackBoxTab() }, 150L)
+            Toast.makeText(this, "已手動鎖檔目前行車數據", Toast.LENGTH_SHORT).show()
+        }
+        btnBlackBoxExport.setOnClickListener {
+            val fileName = blackBoxRecorder.exportAndShareCsv(this)
+            Toast.makeText(this, "已匯出黑匣子報表：$fileName", Toast.LENGTH_LONG).show()
+        }
+        btnBlackBoxClear.setOnClickListener {
+            sendBroadcast(Intent(BikeBroadcast.ACTION_BB_CLEAR_UNLOCKED).setPackage(packageName))
+            blackBoxRecorder.clearUnlocked()
+            renderBlackBoxTab()
+            Toast.makeText(this, "已清除未鎖定紀錄（事故鎖檔已保留）", Toast.LENGTH_SHORT).show()
+        }
 
         rbNavGoogle.setOnClickListener { updateLaunchButtonLabel() }
         rbNavAmap.setOnClickListener { updateLaunchButtonLabel() }

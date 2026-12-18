@@ -19,6 +19,9 @@ object BikeBroadcast {
     const val ACTION_ARM_THEFT = "com.smartbike.v26.ACTION_ARM_THEFT"
     const val ACTION_SILENCE_THEFT_ALARM = "com.smartbike.v26.ACTION_SILENCE_THEFT_ALARM"
     const val ACTION_RETRY_PIN = "com.smartbike.v26.ACTION_RETRY_PIN"
+    const val ACTION_BB_TOGGLE_REC = "com.smartbike.v26.ACTION_BB_TOGGLE_REC"
+    const val ACTION_BB_MARK_LOCK = "com.smartbike.v26.ACTION_BB_MARK_LOCK"
+    const val ACTION_BB_CLEAR_UNLOCKED = "com.smartbike.v26.ACTION_BB_CLEAR_UNLOCKED"
     const val EXTRA_CONNECTED = "connected"
     const val EXTRA_PIN_VERIFIED = "pinVerified"
     const val EXTRA_TURN = "turn"
@@ -36,6 +39,7 @@ object BikeBroadcast {
     const val EXTRA_SOS_DISPATCHED = "sosDispatched"
     const val EXTRA_LAT = "lat"
     const val EXTRA_LNG = "lng"
+    const val EXTRA_BB_RECORDING = "bbRecording"
 }
 
 data class BikeTelemetry(
